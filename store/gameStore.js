@@ -330,10 +330,12 @@ export const useGameStore = create((set, get) => ({
             return false
         }
 
-        const { unlockedWeapons } = get()
+        const { unlockedWeapons, mode } = get()
+
         if (mode === GAME_MODE.SURVIVAL) {
             return false
         }
+
         if (unlockedWeapons.includes(weaponId)) {
             return false
         }

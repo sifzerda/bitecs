@@ -1,6 +1,7 @@
 // src/fx/gpu/SmokeEmitter.js
 
 import { createTypedEffectPool } from "../effectPool.js"
+import { getGraphics } from "../../ecs/systems/settings.js"
 
 export const smokePool = createTypedEffectPool(2048, ["size", "seed", "alpha", "age"], ["color"])
 

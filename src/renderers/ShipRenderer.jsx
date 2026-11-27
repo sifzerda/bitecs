@@ -76,7 +76,7 @@ function updateTransform(group, id, z) {
     }
 
     group.position.set(Position.x[id], Position.y[id], z)
-    group.rotation.z = Rotation.angle[id] ?? 0
+    group.rotation.z = Rotation[id]
 
     return true
 }
