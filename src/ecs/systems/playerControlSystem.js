@@ -11,30 +11,18 @@ import {
 } from "../constants/components.js"
 
 import { spawnPlayerBullet } from "../spawn.js"
-
-import {
-    input,
-    isMouseControlEnabled,
-} from "./input.js"
-
+import { input, isMouseControlEnabled } from "./input.js"
 import { startState } from "../../state/startState.js"
 import { getPlayerWeapon } from "../weapons/config/weapons.js"
 import { emitEffect } from "../../fx/effects.js"
 import { EFFECT } from "../../fx/FXTypes.js"
-
-// ============================================================
-// TUNING
-// ============================================================
 
 export const PLAYER_CONTROL = Object.freeze({
     thrust: 25,
     strafeThrust: 16,
     maxSpeed: 18,
 
-    // Lower passive drag preserves some space-flight momentum.
     linearDrag: 0.55,
-
-    // Strong deliberate braking.
     brakeDrag: 7.5,
     stopSpeed: 0.12,
 
@@ -44,95 +32,71 @@ export const PLAYER_CONTROL = Object.freeze({
 
     mouseTurnGain: 11,
     mouseDeadZone: 0.12,
-
-    // While thrusting, gently remove sideways sliding.
-    // Strafing remains intentional and is excluded.
     lateralGrip: 1.8,
 
-    boostSpeed: 17,
+    boostSpeed: 26,
     boostAcceleration: 35,
     boostDuration: 0.20,
     boostCooldown: 1.2,
     boostExitSpeed: 7,
 
-    // Gradually return to normal speed after boosting.
     overspeedDrag: 4,
-
     actionBuffer: 0.12,
 
     deflectWindow: 0.18,
     deflectCooldown: 0.7,
 })
 
-// Mutable runtime state; read directly from a HUD if desired.
-// Do not put per-frame updates into React state.
-export const playerMotion = {
-    angularVelocity: 0,
+const C = PLAYER_CONTROL
 
+const INITIAL_MOTION = {
+    angularVelocity: 0,
     boostRemaining: 0,
     boostCooldown: 0,
-
     boostX: 0,
     boostY: 1,
 }
 
-let activePlayerId = null
+export const playerMotion = { ...INITIAL_MOTION }
 
+let activePlayerId = null
 let boostBuffer = 0
 let deflectBuffer = 0
 
-function clamp(value, min, max) {
-    return Math.max(min, Math.min(max, value))
-}
+const clamp = (v, min, max) =>
+    Math.max(min, Math.min(max, v))
 
-function moveToward(value, target, amount) {
-    if (value < target) {
-        return Math.min(target, value + amount)
-    }
+const decay = (value, dt) =>
+    Math.max(0, (value ?? 0) - dt)
 
-    return Math.max(target, value - amount)
-}
+const damp = (rate, dt) =>
+    Math.exp(-rate * dt)
 
-function angleDifference(target, current) {
-    return Math.atan2(
-        Math.sin(target - current),
-        Math.cos(target - current)
-    )
-}
+const wrapAngle = angle =>
+    Math.atan2(Math.sin(angle), Math.cos(angle))
 
-// ============================================================
-// EXISTING COLLISION-SYSTEM API
-// ============================================================
+// Collision-system API
 
 export function getAngularVelocity() {
     return playerMotion.angularVelocity
 }
 
 export function setAngularVelocity(value) {
-    playerMotion.angularVelocity =
-        Number.isFinite(value)
-            ? clamp(value, -12, 12)
-            : 0
+    playerMotion.angularVelocity = Number.isFinite(value)
+        ? clamp(value, -12, 12)
+        : 0
 }
 
 export function applyPlayerAngularImpulse(value) {
-    if (!Number.isFinite(value)) return
-
-    setAngularVelocity(
-        playerMotion.angularVelocity + value
-    )
+    if (Number.isFinite(value)) {
+        setAngularVelocity(playerMotion.angularVelocity + value)
+    }
 }
 
 export function resetPlayerMotion(playerId = null) {
     activePlayerId = playerId
 
-    playerMotion.angularVelocity = 0
-
-    playerMotion.boostRemaining = 0
-    playerMotion.boostCooldown = 0
-
-    playerMotion.boostX = 0
-    playerMotion.boostY = 1
+    Object.assign(playerMotion, INITIAL_MOTION)
 
     boostBuffer = 0
     deflectBuffer = 0
@@ -144,404 +108,254 @@ export function syncPlayerMotion(playerId) {
     }
 }
 
-// ============================================================
-// ROTATION
-// ============================================================
+// Rotation
 
-function updateRotation(pid, dt, mouseMode) {
-    const cfg = PLAYER_CONTROL
+function updateRotation(id, dt, mouseMode) {
+    const m = playerMotion
 
-    let desiredTurnSpeed = 0
+    let desired = 0
 
     if (mouseMode) {
-        const dx = input.worldX - Position.x[pid]
-        const dy = input.worldY - Position.y[pid]
+        const dx = input.worldX - Position.x[id]
+        const dy = input.worldY - Position.y[id]
 
-        // Avoid unstable aim when the cursor is on the ship.
-        if (
-            dx * dx + dy * dy >
-            cfg.mouseDeadZone * cfg.mouseDeadZone
-        ) {
-            const targetAngle = -Math.atan2(dx, dy)
+        if (dx * dx + dy * dy > C.mouseDeadZone ** 2) {
+            const target = -Math.atan2(dx, dy)
+            const error = wrapAngle(target - Rotation[id])
 
-            const error = angleDifference(
-                targetAngle,
-                Rotation[pid]
-            )
-
-            desiredTurnSpeed = clamp(
-                error * cfg.mouseTurnGain,
-                -cfg.turnSpeed,
-                cfg.turnSpeed
+            desired = clamp(
+                error * C.mouseTurnGain,
+                -C.turnSpeed,
+                C.turnSpeed
             )
         }
     } else {
-        const turn =
-            Number(input.left) -
-            Number(input.right)
-
-        desiredTurnSpeed =
-            turn * cfg.turnSpeed
+        desired = (Number(input.left) - Number(input.right)) *
+            C.turnSpeed
     }
 
-    // Responsive steering with a finite acceleration limit.
-    // Collision spin still feeds into this same velocity.
-    const current = playerMotion.angularVelocity
+    const change =
+        (desired - m.angularVelocity) *
+        (1 - damp(C.turnResponse, dt))
 
-    const response =
-        1 - Math.exp(-cfg.turnResponse * dt)
+    const limit = C.turnAcceleration * dt
 
-    const requestedChange =
-        (desiredTurnSpeed - current) * response
+    m.angularVelocity += clamp(change, -limit, limit)
 
-    playerMotion.angularVelocity += clamp(
-        requestedChange,
-        -cfg.turnAcceleration * dt,
-        cfg.turnAcceleration * dt
-    )
-
-    if (
-        desiredTurnSpeed === 0 &&
-        Math.abs(playerMotion.angularVelocity) < 0.005
-    ) {
-        playerMotion.angularVelocity = 0
+    if (!desired && Math.abs(m.angularVelocity) < 0.005) {
+        m.angularVelocity = 0
     }
 
-    Rotation[pid] +=
-        playerMotion.angularVelocity * dt
-
-    // Keep angles bounded over long sessions.
-    Rotation[pid] = Math.atan2(
-        Math.sin(Rotation[pid]),
-        Math.cos(Rotation[pid])
+    Rotation[id] = wrapAngle(
+        Rotation[id] + m.angularVelocity * dt
     )
 }
 
-// ============================================================
-// FLIGHT
-// ============================================================
+// Flight and boost
 
-function updateFlight(pid, dt, mouseMode) {
-    const cfg = PLAYER_CONTROL
+function updateFlight(id, dt, mouseMode) {
+    const m = playerMotion
+    const angle = Rotation[id]
 
-    const angle = Rotation[pid]
+    const sin = Math.sin(angle)
+    const cos = Math.cos(angle)
 
-    const forwardX = -Math.sin(angle)
-    const forwardY = Math.cos(angle)
+    const strafe = mouseMode
+        ? Number(input.right) - Number(input.left)
+        : 0
 
-    const rightX = Math.cos(angle)
-    const rightY = Math.sin(angle)
+    let vx = Velocity.x[id]
+    let vy = Velocity.y[id]
 
-    const strafe =
-        mouseMode
-            ? Number(input.right) - Number(input.left)
-            : 0
-
-    playerMotion.boostCooldown = Math.max(
-        0,
-        playerMotion.boostCooldown - dt
-    )
-
-    boostBuffer = Math.max(
-        0,
-        boostBuffer - dt
-    )
+    m.boostCooldown = decay(m.boostCooldown, dt)
+    boostBuffer = decay(boostBuffer, dt)
 
     if (input.boost) {
-        boostBuffer = cfg.actionBuffer
+        boostBuffer = C.actionBuffer
         input.boost = false
     }
 
-    // Braking deliberately cancels the active boost.
     if (input.brake) {
-        playerMotion.boostRemaining = 0
+        m.boostRemaining = 0
         boostBuffer = 0
     }
 
     if (
         boostBuffer > 0 &&
-        playerMotion.boostCooldown === 0 &&
-        playerMotion.boostRemaining === 0 &&
+        !m.boostCooldown &&
+        !m.boostRemaining &&
         !input.brake
     ) {
         boostBuffer = 0
 
-        // In mouse mode, A/D + Shift makes a lateral dodge.
-        // Otherwise boost follows the ship's nose.
-        const directionX =
-            strafe !== 0
-                ? rightX * strafe
-                : forwardX
+        m.boostX = strafe ? cos * strafe : -sin
+        m.boostY = strafe ? sin * strafe : cos
 
-        const directionY =
-            strafe !== 0
-                ? rightY * strafe
-                : forwardY
+        m.boostRemaining = C.boostDuration
+        m.boostCooldown = C.boostCooldown
 
-        playerMotion.boostX = directionX
-        playerMotion.boostY = directionY
+        const along = vx * m.boostX + vy * m.boostY
+        const kick = Math.max(0, C.boostSpeed - along)
 
-        playerMotion.boostRemaining =
-            cfg.boostDuration
-
-        playerMotion.boostCooldown =
-            cfg.boostCooldown
-
-        // Immediate kick so a boost feels responsive.
-        const along =
-            Velocity.x[pid] * directionX +
-            Velocity.y[pid] * directionY
-
-        const kick = Math.max(
-            0,
-            cfg.maxSpeed - along
-        )
-
-        Velocity.x[pid] += directionX * kick
-        Velocity.y[pid] += directionY * kick
+        vx += m.boostX * kick
+        vy += m.boostY * kick
     }
 
-    const boosting =
-        playerMotion.boostRemaining > 0
+    const boosting = m.boostRemaining > 0
 
     if (boosting) {
-        // Limit acceleration to the actual remaining boost time.
-        const boostDt = Math.min(
-            dt,
-            playerMotion.boostRemaining
-        )
+        const boostDt = Math.min(dt, m.boostRemaining)
 
-        Velocity.x[pid] +=
-            playerMotion.boostX *
-            cfg.boostAcceleration *
-            boostDt
+        vx += m.boostX * C.boostAcceleration * boostDt
+        vy += m.boostY * C.boostAcceleration * boostDt
 
-        Velocity.y[pid] +=
-            playerMotion.boostY *
-            cfg.boostAcceleration *
-            boostDt
+        m.boostRemaining = decay(m.boostRemaining, dt)
 
-        playerMotion.boostRemaining = Math.max(
-            0,
-            playerMotion.boostRemaining - dt
-        )
+        if (!m.boostRemaining) {
+            const speed = Math.hypot(vx, vy)
 
-        // Abruptly slow down when the boost expires.
-        // Preserve travel direction, without accelerating a slow ship.
-        if (playerMotion.boostRemaining === 0) {
-            const speed = Math.hypot(
-                Velocity.x[pid],
-                Velocity.y[pid]
-            )
+            if (speed > C.boostExitSpeed) {
+                const scale = C.boostExitSpeed / speed
 
-            if (speed > cfg.boostExitSpeed) {
-                const scale = cfg.boostExitSpeed / speed
-
-                Velocity.x[pid] *= scale
-                Velocity.y[pid] *= scale
+                vx *= scale
+                vy *= scale
             }
         }
     } else if (!input.brake) {
-        let accelerationX = 0
-        let accelerationY = 0
+        const forward = input.thrust ? C.thrust : 0
+        const lateral = strafe * C.strafeThrust
 
-        if (input.thrust) {
-            accelerationX += forwardX * cfg.thrust
-            accelerationY += forwardY * cfg.thrust
-        }
+        // Forward and lateral axes are perpendicular.
+        const acceleration = Math.hypot(forward, lateral)
 
-        if (strafe !== 0) {
-            accelerationX +=
-                rightX * strafe * cfg.strafeThrust
+        const scale = acceleration > C.thrust
+            ? C.thrust / acceleration
+            : 1
 
-            accelerationY +=
-                rightY * strafe * cfg.strafeThrust
-        }
+        vx += (-sin * forward + cos * lateral) * scale * dt
+        vy += (cos * forward + sin * lateral) * scale * dt
 
-        // Diagonal input must not provide extra acceleration.
-        const acceleration = Math.hypot(
-            accelerationX,
-            accelerationY
-        )
+        if (input.thrust && !strafe) {
+            const sideways = vx * cos + vy * sin
+            const grip = 1 - damp(C.lateralGrip, dt)
 
-        if (acceleration > cfg.thrust) {
-            const scale =
-                cfg.thrust / acceleration
-
-            accelerationX *= scale
-            accelerationY *= scale
-        }
-
-        Velocity.x[pid] += accelerationX * dt
-        Velocity.y[pid] += accelerationY * dt
-
-        if (input.thrust && strafe === 0) {
-            // Gently bring momentum behind the ship while turning.
-            const sideways =
-                Velocity.x[pid] * rightX +
-                Velocity.y[pid] * rightY
-
-            const grip =
-                1 - Math.exp(-cfg.lateralGrip * dt)
-
-            Velocity.x[pid] -=
-                rightX * sideways * grip
-
-            Velocity.y[pid] -=
-                rightY * sideways * grip
+            vx -= cos * sideways * grip
+            vy -= sin * sideways * grip
         }
     }
 
-    const drag = Math.exp(
-        -(
-            input.brake
-                ? cfg.brakeDrag
-                : cfg.linearDrag
-        ) * dt
+    const drag = damp(
+        input.brake ? C.brakeDrag : C.linearDrag,
+        dt
     )
 
-    Velocity.x[pid] *= drag
-    Velocity.y[pid] *= drag
+    vx *= drag
+    vy *= drag
 
-    const speed = Math.hypot(
-        Velocity.x[pid],
-        Velocity.y[pid]
-    )
+    const speedSq = vx * vx + vy * vy
 
-    if (
-        input.brake &&
-        speed < cfg.stopSpeed
-    ) {
-        Velocity.x[pid] = 0
-        Velocity.y[pid] = 0
-        return
+    if (input.brake && speedSq < C.stopSpeed ** 2) {
+        vx = 0
+        vy = 0
+    } else {
+        const limit = boosting ? C.boostSpeed : C.maxSpeed
+
+        if (speedSq > limit * limit) {
+            const speed = Math.sqrt(speedSq)
+
+            const nextSpeed = boosting
+                ? limit
+                : limit + (speed - limit) * damp(C.overspeedDrag, dt)
+
+            const scale = nextSpeed / speed
+
+            vx *= scale
+            vy *= scale
+        }
     }
 
-    const limit = boosting
-        ? cfg.boostSpeed
-        : cfg.maxSpeed
-
-    if (speed > limit) {
-        // Boosts have a hard upper bound.
-        // Afterward, shed excess speed smoothly.
-        const nextSpeed = boosting
-            ? limit
-            : limit +
-            (speed - limit) *
-            Math.exp(-cfg.overspeedDrag * dt)
-
-        const scale = nextSpeed / speed
-
-        Velocity.x[pid] *= scale
-        Velocity.y[pid] *= scale
-    }
+    Velocity.x[id] = vx
+    Velocity.y[id] = vy
 }
 
-// ============================================================
-// DEFLECT
-// ============================================================
+// Deflect
 
-function updateDeflect(pid, dt) {
-    const cfg = PLAYER_CONTROL
+const DEFLECT_TIMERS = [
+    "deflectBufferTime",
+    "deflectCooldownTime",
+    "deflectFlashTimer",
+]
 
-    startState.deflectBufferTime = Math.max(
-        0,
-        (startState.deflectBufferTime ?? 0) - dt
-    )
+function updateDeflect(id, dt) {
+    for (const key of DEFLECT_TIMERS) {
+        startState[key] = decay(startState[key], dt)
+    }
 
-    startState.deflectCooldownTime = Math.max(
-        0,
-        (startState.deflectCooldownTime ?? 0) - dt
-    )
-
-    startState.deflectFlashTimer = Math.max(
-        0,
-        (startState.deflectFlashTimer ?? 0) - dt
-    )
-
-    deflectBuffer = Math.max(
-        0,
-        deflectBuffer - dt
-    )
+    deflectBuffer = decay(deflectBuffer, dt)
 
     if (input.deflect) {
-        deflectBuffer = cfg.actionBuffer
+        deflectBuffer = C.actionBuffer
         input.deflect = false
     }
 
-    // A slightly early press can activate when cooldown ends.
-    if (
-        deflectBuffer > 0 &&
-        startState.deflectCooldownTime === 0
-    ) {
+    if (deflectBuffer > 0 && !startState.deflectCooldownTime) {
         deflectBuffer = 0
 
-        startState.deflectBufferTime =
-            cfg.deflectWindow
+        startState.deflectBufferTime = C.deflectWindow
+        startState.deflectCooldownTime = C.deflectCooldown
 
-        startState.deflectCooldownTime =
-            cfg.deflectCooldown
-
-        // Show feedback immediately, even if nothing is reflected.
         startState.deflectFlashTimer = 0.15
-        startState.deflectFlashX = Position.x[pid]
-        startState.deflectFlashY = Position.y[pid]
+        startState.deflectFlashX = Position.x[id]
+        startState.deflectFlashY = Position.y[id]
     }
 }
 
-// ============================================================
-// SHOOTING
-// ============================================================
+// Projectile firing
 
-function updateShooting(pid, shootState, dt) {
+function updateShooting(id, state, dt) {
     const weapon = getPlayerWeapon(startState.currentWeapon)
 
     if (!weapon) return
 
-    if (
-        shootState.playerId !== pid ||
-        shootState.weaponId !== weapon.id
-    ) {
-        shootState.playerId = pid
-        shootState.weaponId = weapon.id
-        shootState.timer = 0
+    if (state.playerId !== id || state.weaponId !== weapon.id) {
+        state.playerId = id
+        state.weaponId = weapon.id
+        state.timer = 0
     }
 
     if (weapon.category !== "bullet") {
-        // Beam and thrower systems read held input.fire directly.
-        shootState.timer = 0
+        state.timer = 0
         return
     }
 
-    shootState.timer = Math.max(-dt, (shootState.timer ?? 0) - dt)
+    state.timer = Math.max(-dt, (state.timer ?? 0) - dt)
 
     if (!input.fire) {
-        shootState.timer = Math.max(0, shootState.timer)
+        state.timer = Math.max(0, state.timer)
         return
     }
 
-    if (shootState.timer > 0) return
+    if (state.timer > 0) return
 
-    const rot = Rotation[pid]
+    const rotation = Rotation[id]
 
     const result = spawnPlayerBullet(
-        Position.x[pid],
-        Position.y[pid],
-        rot,
+        Position.x[id],
+        Position.y[id],
+        rotation,
         weapon.id,
         BULLET_OWNER.PLAYER,
-        pid
+        id
     )
 
     if (result.ids.length > 0) {
-        const angle = rot + Math.PI / 2
-
+        const angle = rotation + Math.PI / 2
         const size = 0.8 + (weapon.hitRadius ?? 0.5) * 0.6
 
-        for (const origin of result.origins) {
+        for (const { x, y } of result.origins) {
             emitEffect(EFFECT.FLASH, {
-                x: origin.x,
-                y: origin.y,
+                x,
+                y,
                 angle,
                 size,
                 color: weapon.glowColor,
@@ -549,33 +363,29 @@ function updateShooting(pid, shootState, dt) {
         }
     }
 
-    shootState.timer += Math.max(dt, weapon.fireRate ?? 0.15)
+    state.timer += Math.max(dt, weapon.fireRate ?? 0.15)
 }
 
-// ============================================================
-// MAIN UPDATE
-// ============================================================
+// Main system
 
-export default function playerControlSystem(
-    shootState
-) {
-    const dt = Math.min(Math.max(world.time.delta, 0), 0.05)
+export default function playerControlSystem(shootState) {
+    const dt = clamp(world.time.delta, 0, 0.05)
 
-    if (dt === 0) return
+    if (!Number.isFinite(dt) || dt <= 0) return
 
-    const pid = playerQuery()[0]
+    const id = playerQuery()[0]
 
-    if (pid === undefined) {
+    if (id === undefined) {
         resetPlayerMotion()
         return
     }
 
-    syncPlayerMotion(pid)
+    syncPlayerMotion(id)
 
     const mouseMode = isMouseControlEnabled()
 
-    updateRotation(pid, dt, mouseMode)
-    updateFlight(pid, dt, mouseMode)
-    updateDeflect(pid, dt)
-    updateShooting(pid, shootState, dt)
+    updateRotation(id, dt, mouseMode)
+    updateFlight(id, dt, mouseMode)
+    updateDeflect(id, dt)
+    updateShooting(id, shootState, dt)
 }

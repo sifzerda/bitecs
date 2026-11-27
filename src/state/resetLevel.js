@@ -7,19 +7,9 @@ import { activeAsteroids } from "../ecs/pools/asteroidPool.js";
 import { despawnAsteroid } from "../ecs/asteroids/AsteroidManager.js";
 import { activeBullets, releaseBulletEntity } from "../ecs/pools/bulletPool.js";
 import { clearEffects } from "../fx/effects.js";
-import { sparkPool } from "../fx/gpu/SparkEmitter.js";
-import { explosionPool } from "../fx/gpu/ExplosionEmitter.js";
 import { resetNearMissSystem } from "../ecs/combat/nearMissSystem.js"
 import { resetImpactFeedback } from "../ecs/combat/impactFeedback.js"
 import { resetHazards } from "../ecs/systems/hazardSystem.js"
-
-function clearTypedPool(pool) {
-    while (pool.activeCount > 0) {
-        pool.kill(pool.activeIds[pool.activeCount - 1]);
-    }
-
-    pool.dirty = true;
-}
 
 export function resetLevelWorld() {
     resetHazards()
@@ -49,13 +39,8 @@ export function resetLevelWorld() {
         }
     }
 
-    // Clear GPU effect pools.
-    clearTypedPool(sparkPool);
-    clearTypedPool(explosionPool);
-
     // Clear any additional effects whose managers implement clear().
     clearEffects();
-
     resetNearMissSystem()
 
     // Avoid carrying timing state into the next encounter.

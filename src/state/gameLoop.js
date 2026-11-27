@@ -30,7 +30,10 @@ import { missileSystem } from "../ecs/weapons/weaponSystems/missileSystem.js"
 import { exhaustEmitter } from "../fx/gpu/exhaustEmitter.js"
 import { updateEffects } from "../fx/index.js"
 
-import { clearSpatialGrids, insertAsteroid, insertBoss } from "../ecs/constants/spatialGrid.js"
+import {
+    clearSpatialGrids,
+    insertAsteroid,
+} from "../ecs/constants/spatialGrid.js"
 
 import { activeAsteroids } from "../ecs/pools/asteroidPool.js"
 import { bossQuery } from "../ecs/constants/queries.js"
@@ -48,14 +51,8 @@ function fighting() {
 function rebuildSpatialGrid() {
     clearSpatialGrids()
 
-    for (let i = 0; i < activeAsteroids.length; i++) {
-        insertAsteroid(activeAsteroids[i])
-    }
-
-    const bosses = bossQuery()
-
-    for (let i = 0; i < bosses.length; i++) {
-        insertBoss(bosses[i])
+    for (const id of activeAsteroids) {
+        insertAsteroid(id)
     }
 }
 

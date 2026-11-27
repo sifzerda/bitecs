@@ -35,11 +35,7 @@ import {
     BossRenderer,
 } from "../renderers/ShipRenderer.jsx"
 
-import {
-    SparkRenderer,
-    FlashRenderer,
-} from "../renderers/BurstRenderer.jsx"
-
+import { ParticleRenderer } from "../renderers/ParticleRenderer.jsx"
 import { AsteroidRenderer } from "../renderers/AsteroidRenderer.jsx"
 import { BulletRenderer } from "../renderers/BulletRenderer.jsx"
 import { MissileRenderer } from "../renderers/MissileRenderer.jsx"
@@ -48,11 +44,9 @@ import { LaserRenderer } from "../renderers/LaserRenderer.jsx"
 import { ThrowerRenderer } from "../renderers/ThrowerRenderer.jsx"
 import { DeflectRenderer } from "../renderers/DeflectRenderer.jsx"
 import { StarfieldRenderer } from "../renderers/StarfieldRenderer.jsx"
-import { ExplosionRenderer } from "../renderers/ExplosionRenderer.jsx"
+
 import { GunMount } from "../renderers/GunMount.jsx"
-import { DebrisRenderer } from "../renderers/DebrisRenderer.jsx"
-import { SmokeRenderer } from "../renderers/SmokeRenderer.jsx"
-import { TrailRenderer } from "../renderers/TrailRenderer.jsx"
+
 import { BossTelegraphRenderer } from "../renderers/BossTelegraphRenderer.jsx"
 import { TentacleBossRenderer } from "../renderers/TentacleBossRenderer.jsx"
 import { SpawnWarningRenderer } from "../renderers/SpawnWarningRenderer.jsx"
@@ -243,12 +237,7 @@ function ParticleRenderers() {
                 fireColor="#ff5a12"
             />
 
-            <TrailRenderer />
-            <SparkRenderer />
-            <SmokeRenderer />
-            <DebrisRenderer />
-            <ExplosionRenderer />
-            <FlashRenderer />
+            <ParticleRenderer />
         </>
     )
 }
