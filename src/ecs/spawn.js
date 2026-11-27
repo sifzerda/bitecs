@@ -14,12 +14,15 @@ import {
     Bullet,
     BULLET_OWNER,
 } from "./constants/components.js"
- 
+
 import { acquireBulletEntity } from "./pools/bulletPool.js"
- 
-import { getWeapon } from "./weapons/config/weapons.js"
+
+import {
+    getWeapon,
+    getPlayerWeapon,
+} from "./weapons/config/weapons.js"
 import { getBossEmissionConfig, PLAYER_CONFIG } from "./constants/emission.js"
- 
+
 // Cache projectile colours helper
 
 const projectileColors = new Map()
@@ -97,7 +100,9 @@ export function spawnBullet(
     emissionOverride = null
 ) {
 
-    const weapon = getWeapon(weaponId)
+    const weapon = owner === BULLET_OWNER.PLAYER
+        ? getPlayerWeapon(weaponId)
+        : getWeapon(weaponId)
 
     if (!weapon) {
 
@@ -167,6 +172,7 @@ export function spawnBullet(
     const spread = weapon.spreadAngle ?? 0
 
     const ids = []
+    const color = getProjectileColor(weapon)
 
     // --------------------------------------------------------
     // Create projectiles
@@ -210,7 +216,6 @@ export function spawnBullet(
         // Cached render color
         // ----------------------------------------------------
 
-        const color = getProjectileColor(weapon)
         Bullet.colorR[id] = color.r
         Bullet.colorG[id] = color.g
         Bullet.colorB[id] = color.b
@@ -225,51 +230,91 @@ export function spawnBullet(
 }
 
 // ============================================================
-// PLAYER TWIN-GUN FIRING
+// PLAYER + BOSS TWIN-GUN FIRING
 // ============================================================
 
-export function spawnPlayerBullet(x, y, rot, weaponId = 0, owner = BULLET_OWNER.PLAYER, sourceId = -1) {
-
-    const emission = PLAYER_CONFIG.emission.projectile
+function spawnTwinBullets(
+    x,
+    y,
+    rot,
+    weaponId,
+    owner,
+    sourceId,
+    emission
+) {
     const gap = emission.gunGap
-    const left = spawnBullet(x, y, rot, weaponId, owner, gap, sourceId, emission)
-    const right = spawnBullet(x, y, rot, weaponId, owner, -gap, sourceId, emission)
+
+    const left = spawnBullet(
+        x,
+        y,
+        rot,
+        weaponId,
+        owner,
+        gap,
+        sourceId,
+        emission
+    )
+
+    const right = spawnBullet(
+        x,
+        y,
+        rot,
+        weaponId,
+        owner,
+        -gap,
+        sourceId,
+        emission
+    )
 
     return {
-
-        ids: [
-            ...left.ids,
-            ...right.ids,
-        ],
+        ids: left.ids.concat(right.ids),
 
         origins: [
-            { x: left.originX, y: left.originY },
-            { x: right.originX, y: right.originY },
+            {
+                x: left.originX,
+                y: left.originY,
+            },
+            {
+                x: right.originX,
+                y: right.originY,
+            },
         ],
     }
 }
 
-// ============================================================
-// BOSS TWIN-GUN FIRING
-// ============================================================
+export function spawnPlayerBullet(
+    x,
+    y,
+    rot,
+    weaponId = 0,
+    owner = BULLET_OWNER.PLAYER,
+    sourceId = -1
+) {
+    return spawnTwinBullets(
+        x,
+        y,
+        rot,
+        weaponId,
+        owner,
+        sourceId,
+        PLAYER_CONFIG.emission.projectile
+    )
+}
 
-export function spawnBossBullet(x, y, rot, weaponId = 0, bossId) {
-
-    const emission = getBossEmissionConfig(bossId, "projectile")
-    const gap = emission.gunGap
-    const left = spawnBullet(x, y, rot, weaponId, BULLET_OWNER.ENEMY, gap, bossId, emission)
-    const right = spawnBullet(x, y, rot, weaponId, BULLET_OWNER.ENEMY, -gap, bossId, emission)
-
-    return {
-
-        ids: [
-            ...left.ids,
-            ...right.ids,
-        ],
-
-        origins: [
-            { x: left.originX, y: left.originY },
-            { x: right.originX, y: right.originY },
-        ],
-    }
+export function spawnBossBullet(
+    x,
+    y,
+    rot,
+    weaponId = 0,
+    bossId
+) {
+    return spawnTwinBullets(
+        x,
+        y,
+        rot,
+        weaponId,
+        BULLET_OWNER.ENEMY,
+        bossId,
+        getBossEmissionConfig(bossId, "projectile")
+    )
 }

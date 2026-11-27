@@ -9,12 +9,9 @@ import { activeBullets, releaseBulletEntity } from "../ecs/pools/bulletPool.js";
 import { clearEffects } from "../fx/effects.js";
 import { sparkPool } from "../fx/gpu/SparkEmitter.js";
 import { explosionPool } from "../fx/gpu/ExplosionEmitter.js";
-import {
-    resetNearMissSystem,
-} from "../ecs/combat/nearMissSystem.js"
-import {
-    resetImpactFeedback,
-} from "../ecs/combat/impactFeedback.js"
+import { resetNearMissSystem } from "../ecs/combat/nearMissSystem.js"
+import { resetImpactFeedback } from "../ecs/combat/impactFeedback.js"
+import { resetHazards } from "../ecs/systems/hazardSystem.js"
 
 function clearTypedPool(pool) {
     while (pool.activeCount > 0) {
@@ -25,6 +22,7 @@ function clearTypedPool(pool) {
 }
 
 export function resetLevelWorld() {
+    resetHazards()
     resetImpactFeedback()
     // Release pooled entities properly so their slots can be reused.
     while (activeAsteroids.length > 0) {

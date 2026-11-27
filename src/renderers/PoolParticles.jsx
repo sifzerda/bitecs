@@ -1,6 +1,6 @@
 // src/renderers/PoolParticles.jsx
 
-import { useEffect, useMemo } from "react"
+import { useEffect, useMemo, useRef } from "react"
 import { useFrame } from "@react-three/fiber"
 import * as THREE from "three"
 
@@ -98,24 +98,13 @@ function createGeometry(capacity) {
     const geometry = new THREE.InstancedBufferGeometry()
 
     geometry.setIndex(base.index.clone())
-
-    geometry.setAttribute(
-        "position",
-        base.getAttribute("position").clone()
-    )
-
-    geometry.setAttribute(
-        "uv",
-        base.getAttribute("uv").clone()
-    )
+    geometry.setAttribute("position", base.getAttribute("position").clone())
+    geometry.setAttribute("uv", base.getAttribute("uv").clone())
 
     base.dispose()
 
     for (const [name, size] of ATTRIBUTE_LAYOUT) {
-        const attribute = new THREE.InstancedBufferAttribute(
-            new Float32Array(capacity * size),
-            size
-        )
+        const attribute = new THREE.InstancedBufferAttribute(new Float32Array(capacity * size), size)
 
         attribute.setUsage(THREE.DynamicDrawUsage)
         geometry.setAttribute(name, attribute)
@@ -132,26 +121,21 @@ export function PoolParticles({
     sample,
     additive = true,
 }) {
-    const geometry = useMemo(
-        () => createGeometry(pool.capacity),
-        [pool]
-    )
-
-    const material = useMemo(
-        () => new THREE.ShaderMaterial({
-            uniforms: {
-                uKind: { value: kind },
-            },
-            vertexShader,
-            fragmentShader,
-            transparent: true,
-            depthTest: false,
-            depthWrite: false,
-            toneMapped: false,
-            blending: additive
-                ? THREE.AdditiveBlending
-                : THREE.NormalBlending,
-        }),
+    const geometry = useMemo(() => createGeometry(pool.capacity), [pool])
+    const material = useMemo(() => new THREE.ShaderMaterial({
+        uniforms: {
+            uKind: { value: kind },
+        },
+        vertexShader,
+        fragmentShader,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+        blending: additive
+            ? THREE.AdditiveBlending
+            : THREE.NormalBlending,
+    }),
         [additive]
     )
 
@@ -192,13 +176,20 @@ export function PoolParticles({
         }
     }, [material])
 
-    useFrame(() => {
-        const count = Math.min(
-            pool.activeCount,
-            pool.capacity
-        )
+    const lastSample = useRef(null)
+    const lastGeometry = useRef(null)
 
+    useFrame(() => {
+        const count = Math.min(pool.activeCount, pool.capacity)
         geometry.instanceCount = count
+
+        const needsUpdate = pool.dirty || lastSample.current !== sample || lastGeometry.current !== geometry
+
+        if (!needsUpdate) return
+
+        pool.dirty = false
+        lastSample.current = sample
+        lastGeometry.current = geometry
 
         if (count === 0) return
 
@@ -209,9 +200,7 @@ export function PoolParticles({
         const alphas = attributes.alpha.array
 
         for (let n = 0; n < count; n++) {
-            const id = pool.activeIds[n]
-
-            sample(pool, id, scratch)
+            sample(pool, pool.activeIds[n], scratch)
 
             const p = n * 3
             const s = n * 2
@@ -236,11 +225,7 @@ export function PoolParticles({
             const attribute = geometry.getAttribute(name)
 
             attribute.clearUpdateRanges()
-            attribute.addUpdateRange(
-                0,
-                count * itemSize
-            )
-
+            attribute.addUpdateRange(0, count * itemSize)
             attribute.needsUpdate = true
         }
     })

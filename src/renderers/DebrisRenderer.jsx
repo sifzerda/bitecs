@@ -7,21 +7,26 @@ import * as THREE from "three"
 import {
     debrisPool as p,
     kind,
-} from "../fx/gpu/DebrisEmitter"
+} from "../fx/gpu/DebrisEmitter.js"
 
 const MAX_RENDER_SCALE = 0.55
 
-function safeScale(value) {
-    if (!Number.isFinite(value)) return 0
+const METAL_COLOR = new THREE.Color("#8993a0")
+const ROCK_COLOR = new THREE.Color("#8a6e58")
 
-    return Math.max(
-        0,
-        Math.min(MAX_RENDER_SCALE, value)
-    )
+function safeScale(value) {
+    return Number.isFinite(value)
+        ? Math.max(0, Math.min(MAX_RENDER_SCALE, value))
+        : 0
+}
+
+function safeNumber(value) {
+    return Number.isFinite(value) ? value : 0
 }
 
 export function DebrisRenderer() {
     const ref = useRef()
+    const lastMesh = useRef(null)
 
     const data = useMemo(() => ({
         object: new THREE.Object3D(),
@@ -39,79 +44,85 @@ export function DebrisRenderer() {
             p.capacity
         )
 
+        const newMesh = lastMesh.current !== mesh
+
         mesh.count = count
+
+        if (!p.dirty && !newMesh) return
+
+        lastMesh.current = mesh
+        p.dirty = false
+
+        if (!count) return
+
+        const { object, axis, color } = data
 
         for (let n = 0; n < count; n++) {
             const id = p.activeIds[n]
             const j = id * 3
 
-            const x = p.instancePosition[j]
-            const y = p.instancePosition[j + 1]
-            const z = p.instancePosition[j + 2]
-
-            data.object.position.set(
-                Number.isFinite(x) ? x : 0,
-                Number.isFinite(y) ? y : 0,
-                Number.isFinite(z) ? z : 0
+            object.position.set(
+                safeNumber(p.instancePosition[j]),
+                safeNumber(p.instancePosition[j + 1]),
+                safeNumber(p.instancePosition[j + 2])
             )
 
-            data.object.scale.set(
+            object.scale.set(
                 safeScale(p.scale[j]),
                 safeScale(p.scale[j + 1]),
                 safeScale(p.scale[j + 2])
             )
 
-            data.axis.fromArray(p.axis, j)
+            axis.fromArray(p.axis, j)
+
+            const axisLengthSq = axis.lengthSq()
 
             if (
-                Number.isFinite(data.axis.x) &&
-                Number.isFinite(data.axis.y) &&
-                Number.isFinite(data.axis.z) &&
-                data.axis.lengthSq() > 1e-10
+                Number.isFinite(axisLengthSq) &&
+                axisLengthSq > 1e-10
             ) {
-                data.axis.normalize()
+                axis.multiplyScalar(
+                    1 / Math.sqrt(axisLengthSq)
+                )
 
-                data.object.quaternion.setFromAxisAngle(
-                    data.axis,
-                    Number.isFinite(p.instanceRotation[id])
-                        ? p.instanceRotation[id]
-                        : 0
+                object.quaternion.setFromAxisAngle(
+                    axis,
+                    safeNumber(p.instanceRotation[id])
                 )
             } else {
-                data.object.quaternion.identity()
+                object.quaternion.identity()
             }
 
-            data.object.updateMatrix()
+            object.updateMatrix()
+            mesh.setMatrixAt(n, object.matrix)
 
-            mesh.setMatrixAt(
-                n,
-                data.object.matrix
+            const glint = Math.max(
+                0,
+                safeNumber(p.glint[id])
             )
 
-            data.color.set(
-                kind[id]
-                    ? "#8993a0"
-                    : "#8a6e58"
-            )
+            color
+                .copy(kind[id] ? METAL_COLOR : ROCK_COLOR)
+                .multiplyScalar(1 + glint * 1.5)
 
-            const glint = Number.isFinite(p.glint[id])
-                ? Math.max(0, p.glint[id])
-                : 0
-
-            data.color.multiplyScalar(
-                1 + glint * 1.5
-            )
-
-            mesh.setColorAt(n, data.color)
+            mesh.setColorAt(n, color)
         }
 
-        if (count > 0) {
-            mesh.instanceMatrix.needsUpdate = true
+        const matrix = mesh.instanceMatrix
+        const colors = mesh.instanceColor
 
-            if (mesh.instanceColor) {
-                mesh.instanceColor.needsUpdate = true
-            }
+        if (newMesh) {
+            matrix.setUsage(THREE.DynamicDrawUsage)
+            colors.setUsage(THREE.DynamicDrawUsage)
         }
+
+        matrix.clearUpdateRanges()
+        matrix.addUpdateRange(0, count * 16)
+        matrix.needsUpdate = true
+
+        colors.clearUpdateRanges()
+        colors.addUpdateRange(0, count * 3)
+        colors.needsUpdate = true
     })
 
     return (

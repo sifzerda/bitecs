@@ -1,29 +1,43 @@
 // src/state/resetWeaponVisuals.js
 
-import { laserState } from "../ecs/weapons/weaponState/laserState.js"
-import { bossLaserState } from "../ecs/weapons/weaponState/bossLaserState.js"
-import { throwerState } from "../ecs/weapons/weaponState/throwerState.js"
-import { bossThrowerState } from "../ecs/weapons/weaponState/bossThrowerState.js"
+import {
+    laserState,
+    bossLaserState,
+    throwerState,
+    bossThrowerState,
+} from "../ecs/weapons/weaponState.js"
+
+function resetLaser(state) {
+    state.active = false
+    state.beamCount = 0
+    state.hitLegacy = false
+    state.hitXLegacy = 0
+    state.hitYLegacy = 0
+    state.length = 0
+}
+
+function resetThrower(state) {
+    state.active = false
+    state.length = 0
+    state.range = 0
+}
 
 export function resetWeaponVisuals() {
+    resetLaser(laserState)
+    resetLaser(bossLaserState)
 
-    for (
-        const state of [laserState, bossLaserState]
-    ) {
-        state.active = false; 
-        state.beamCount = 0; 
-        state.sparkTimer = 0
-        state.lockTargetId = -1; 
-        state.lockTime = 0
-        state.hitActive?.fill(0)
-    }
+    laserState.hit = false
+    laserState.hitActive.fill(0)
+    laserState.hitXCount = 0
+    laserState.lockTargetId = -1
+    laserState.lockTime = 0
+    laserState.sparkTimer = 0
 
-    for (
-        const state of [throwerState, bossThrowerState]
-    ) {
-        state.active = false;
-        state.sparkTimer = 0
-        if (state.hitIds)
-            state.hitIds.length = 0
-    }
+    bossLaserState.hit.fill(0)
+
+    resetThrower(throwerState)
+    resetThrower(bossThrowerState)
+
+    throwerState.sparkTimer = 0
+    throwerState.hitIds.length = 0
 }

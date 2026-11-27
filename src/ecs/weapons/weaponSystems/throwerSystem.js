@@ -14,14 +14,12 @@ import { BOSSES } from "../../constants/bosses.js"
 import { applyStatusEffects } from "../../systems/statusEffectSystem.js"
 import { input } from "../../systems/input.js"
 import { startState } from "../../../state/startState.js"
-import { getWeapon } from "../config/weapons.js"
-import { throwerState as s } from "../weaponState/throwerState.js"
+import { getPlayerWeapon } from "../config/weapons.js"
+import { throwerState as s } from "../weaponState.js"
 import { killAsteroid, killBoss } from "../../systems/entityDeath.js"
 import { emitEffect } from "../../../fx/effects.js"
 import { EFFECT } from "../../../fx/FXTypes.js"
-import {
-    forEachAsteroidInCone,
-} from "../../constants/spatialGrid.js"
+import { forEachAsteroidInCone } from "../../constants/spatialGrid.js"
 
 // Reusable target storage.
 const targetIds = []
@@ -48,7 +46,7 @@ function inCone(x, y, dx, dy, angle, range, id, radius) {
 
 export function throwerSystem() {
     const dt = world.time.delta
-    const weapon = getWeapon(startState.currentWeapon)
+    const weapon = getPlayerWeapon(startState.currentWeapon)
     const pid = playerQuery()[0]
 
     s.hitIds.length = 0

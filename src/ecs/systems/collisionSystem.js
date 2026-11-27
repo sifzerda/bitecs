@@ -4,7 +4,6 @@ import {
     playerQuery,
     bossQuery,
 } from "../constants/queries.js"
-
 import {
     Asteroid,
     Position,
@@ -13,24 +12,12 @@ import {
     Invulnerability,
     BossType,
 } from "../constants/components.js"
-
 import { BOSSES } from "../constants/bosses.js"
-
-import {
-    forEachAsteroidPair,
-    forEachAsteroidNear,
-} from "../constants/spatialGrid.js"
-
-import {
-    applyPlayerAngularImpulse,
-} from "./playerControlSystem.js"
-
+import { forEachAsteroidPair, forEachAsteroidNear } from "../constants/spatialGrid.js"
+import { applyPlayerAngularImpulse } from "./playerControlSystem.js"
 import { killBoss } from "./entityDeath.js"
 import { damagePlayer } from "./playerDamage.js"
-
-import {
-    invalidateNearMiss,
-} from "../combat/nearMissSystem.js"
+import { invalidateNearMiss } from "../combat/nearMissSystem.js"
 
 // ============================================================
 // CONFIGURATION
@@ -47,8 +34,7 @@ const PLAYER_KNOCKBACK = 2.0
 const PLAYER_SPIN_FACTOR = 0.35
 const TANGENTIAL_IMPULSE = 0.25
 
-const PLAYER_INERTIA =
-    0.5 * PLAYER_MASS * PLAYER_RADIUS * PLAYER_RADIUS
+const PLAYER_INERTIA = 0.5 * PLAYER_MASS * PLAYER_RADIUS * PLAYER_RADIUS
 
 const DEFAULT_BOSS_RADIUS = 2.0
 const BOSS_MASS = 12.0
@@ -58,6 +44,8 @@ const BOSS_PLAYER_KNOCKBACK = 2.0
 const BOSS_CONTACT_DAMAGE = 1.0
 
 const EPSILON = 0.0001
+
+let positionsChanged = false
 
 // ============================================================
 // HELPERS
@@ -75,28 +63,22 @@ function getAsteroidMass(id) {
     return ASTEROID_MASS * scale * scale
 }
 
-function separateEntities(
-    a,
-    b,
-    nx,
-    ny,
-    overlap,
-    massA,
-    massB
-) {
+function separateEntities(a, b, nx, ny, overlap, massA, massB) {
     if (overlap <= 0) return
 
     const totalMass = massA + massB
     if (totalMass <= 0) return
 
-    const correctionA = overlap * (massB / totalMass)
-    const correctionB = overlap * (massA / totalMass)
+    const correctionA = overlap * massB / totalMass
+    const correctionB = overlap * massA / totalMass
 
     Position.x[a] -= nx * correctionA
     Position.y[a] -= ny * correctionA
 
     Position.x[b] += nx * correctionB
     Position.y[b] += ny * correctionB
+
+    positionsChanged = true
 }
 
 // ============================================================
@@ -107,8 +89,7 @@ function resolveAsteroidPair(a, b) {
     const dx = Position.x[b] - Position.x[a]
     const dy = Position.y[b] - Position.y[a]
 
-    const minDistance =
-        Asteroid.radius[a] + Asteroid.radius[b]
+    const minDistance = Asteroid.radius[a] + Asteroid.radius[b]
 
     const distSq = dx * dx + dy * dy
 
@@ -126,36 +107,19 @@ function resolveAsteroidPair(a, b) {
     const massA = getAsteroidMass(a)
     const massB = getAsteroidMass(b)
 
-    separateEntities(
-        a,
-        b,
-        nx,
-        ny,
-        overlap,
-        massA,
-        massB
-    )
+    separateEntities(a, b, nx, ny, overlap, massA, massB)
 
-    const relativeVx =
-        Velocity.x[b] - Velocity.x[a]
+    const relativeVx = Velocity.x[b] - Velocity.x[a]
+    const relativeVy = Velocity.y[b] - Velocity.y[a]
 
-    const relativeVy =
-        Velocity.y[b] - Velocity.y[a]
-
-    const velocityAlongNormal =
-        relativeVx * nx + relativeVy * ny
+    const velocityAlongNormal = relativeVx * nx + relativeVy * ny
 
     if (velocityAlongNormal >= 0) return
 
     const inverseMassA = 1 / massA
     const inverseMassB = 1 / massB
 
-    const impulse =
-        (
-            -(1 + ASTEROID_RESTITUTION) *
-            velocityAlongNormal
-        ) /
-        (inverseMassA + inverseMassB)
+    const impulse = (-(1 + ASTEROID_RESTITUTION) * velocityAlongNormal) / (inverseMassA + inverseMassB)
 
     const impulseX = impulse * nx
     const impulseY = impulse * ny
@@ -414,28 +378,23 @@ function resolveBossPlayerCollisions(pid, bosses) {
 // ============================================================
 
 export function collisionSystem() {
-    // Spatial grid must already be built for this frame.
-    // Pair separation changes positions, but the grid is still the pre-solve
-    // broad-phase snapshot. Keep the existing resolution order for now;
-    // rebuild the grid after this system before projectile queries.
+    positionsChanged = false
+
     resolveAsteroidCollisions()
 
-    const players = playerQuery()
-
-    if (players.length === 0) return
-
-    const pid = players[0]
+    const pid = playerQuery()[0]
 
     if (
+        pid === undefined ||
         Health.current[pid] <= 0 ||
         Invulnerability.remaining[pid] > 0
     ) {
-        return
+        return positionsChanged
     }
 
-    if (resolveAsteroidPlayerCollisions(pid)) {
-        return
+    if (!resolveAsteroidPlayerCollisions(pid)) {
+        resolveBossPlayerCollisions(pid, bossQuery())
     }
 
-    resolveBossPlayerCollisions(pid, bossQuery())
+    return positionsChanged
 }

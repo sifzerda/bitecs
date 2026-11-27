@@ -30,8 +30,9 @@ export function emitSmoke({
 }) {
 
     const p = smokePool
+    const particleCount = Math.ceil(count * getGraphics().particles)
 
-    for (let n = 0; n < count; n++) {
+    for (let n = 0; n < particleCount; n++) {
         const id = p.allocate()
         if (id < 0)
             break
@@ -48,7 +49,11 @@ export function emitSmoke({
         p.seed[id] = Math.random();
         p.age[id] = 0;
         p.alpha[id] = p.instanceAlpha[id] = 0
-        p.instancePosition.set([x, y, 0], id * 3);
+        const j = id * 3
+
+        p.instancePosition[j] = x
+        p.instancePosition[j + 1] = y
+        p.instancePosition[j + 2] = 0
         p.instanceScale[id] = p.size[id]
     }
 
@@ -63,7 +68,7 @@ export function updateSmokeEmitter(dt) {
     const p = smokePool, drag = Math.pow(0.985, dt * 60)
 
     for (let n = p.activeCount - 1; n >= 0; n--) {
-        
+
         const id = p.activeIds[n];
         p.life[id] -= dt
 

@@ -29,7 +29,22 @@ const EPSILON = 1e-9
 // GRID HELPERS
 // ============================================================
 
+const CELL_KEY_OFFSET = 32768
+const CELL_KEY_STRIDE = 65536
+
 function cellKey(x, y) {
+    if (
+        x >= -CELL_KEY_OFFSET &&
+        x < CELL_KEY_OFFSET &&
+        y >= -CELL_KEY_OFFSET &&
+        y < CELL_KEY_OFFSET
+    ) {
+        return (
+            (x + CELL_KEY_OFFSET) * CELL_KEY_STRIDE +
+            y + CELL_KEY_OFFSET
+        )
+    }
+
     return `${x},${y}`
 }
 
@@ -80,7 +95,7 @@ function validAsteroid(id) {
         Asteroid.active[id] === 1 &&
         Health.current[id] > 0 &&
         Asteroid.spawnVersion[id] ===
-            gridSpawnVersions[id]
+        gridSpawnVersions[id]
     )
 }
 
@@ -435,25 +450,16 @@ export function forEachAsteroidInCone(
 
     // A circle centred halfway down the cone covers
     // the entire cone's range, including its endpoints.
-    const halfRange = range * 0.5
-
-    const centerX = x + dx * halfRange
-    const centerY = y + dy * halfRange
-
-    const queryRadius =
-        range + maxAsteroidRadius
 
     const halfAngle = Math.min(
         Math.PI,
         Math.max(0, angle * 0.5)
     )
 
-    const cosLimit = Math.cos(halfAngle)
-
     forEachAsteroidNear(
-        centerX,
-        centerY,
-        queryRadius,
+        x,
+        y,
+        range,
         (id) => {
             const tx = Position.x[id] - x
             const ty = Position.y[id] - y

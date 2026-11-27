@@ -1,65 +1,68 @@
 // src/screens/MenuScreen.jsx
 
-import { useState, useEffect, useCallback } from 'react';
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+} from "react"
 import FlightLayout2 from '../components/FlightLayout2.jsx';
 
-const ITEMS = [
-  { label: 'NEW GAME', action: 'onPlay' },
-  { label: 'LEVEL SELECT', action: 'onLevelSelect' },
-  { label: 'GUNS', action: 'onGuns' },
-  { label: 'SETTINGS', action: 'onSettings' },
-  { label: 'HOW TO PLAY', action: 'onHowToPlay' },
-  { label: 'HIGHSCORES', action: 'onHighscores' },
-]
-
-export default function MenuScreen({ onPlay, onLevelSelect, onGuns, onSettings, onHowToPlay, onHighscores }) {
+export default function MenuScreen({
+  onPlay,
+  onSurvival,
+  onLevelSelect,
+  onGuns,
+  onSettings,
+  onHowToPlay,
+  onHighscores,
+}) {
 
   const [selected, setSelected] = useState(0);
+  const items = useMemo(() => [
+    ["NEW GAME", onPlay],
+    ["ENDLESS SURVIVAL", onSurvival],
+    ["LEVEL SELECT", onLevelSelect],
+    ["GUNS", onGuns],
+    ["SETTINGS", onSettings],
+    ["HOW TO PLAY", onHowToPlay],
+    ["HIGHSCORES", onHighscores],
+  ], [onPlay, onSurvival, onLevelSelect, onGuns, onSettings, onHowToPlay, onHighscores])
 
-  const activate = useCallback(
-    (index) => {
-      const item = ITEMS[index]
-
-      if (!item) {
-        return
-      }
-
-      const callbacks = {
-        onPlay,
-        onLevelSelect,
-        onGuns,
-        onSettings,
-        onHowToPlay,
-        onHighscores,
-      }
-
-      callbacks[item.action]?.()
-    },
-    [ onPlay, onLevelSelect, onGuns, onSettings, onHowToPlay, onHighscores ]
-  )
+  const activate = useCallback(index => { items[index]?.[1]?.() }, [items])
 
   useEffect(() => {
-    const onKey = (e) => {
-      if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
-        e.preventDefault();
-        setSelected((s) => (s - 1 + ITEMS.length) % ITEMS.length);
-      }
-      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
-        e.preventDefault();
-        setSelected((s) => (s + 1) % ITEMS.length);
-      }
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        activate(selected);
-      }
-    };
+    function onKey(e) {
+      const count = items.length
 
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [selected, activate]);
+      if (
+        e.key === "ArrowUp" || e.key === "ArrowLeft"
+      ) {
+        e.preventDefault()
+        setSelected(s => (s - 1 + count) % count)
+      }
+
+      if (
+        e.key === "ArrowDown" || e.key === "ArrowRight"
+      ) {
+        e.preventDefault()
+        setSelected(s => (s + 1) % count)
+      }
+
+      if (e.key === "Enter") {
+        e.preventDefault()
+        activate(selected)
+      }
+    }
+
+    window.addEventListener("keydown", onKey)
+
+    return () => window.removeEventListener("keydown", onKey)
+
+  }, [selected, activate, items.length])
 
   const btnClass = (active) => `
-    cursor-pointer relative w-56 py-3 uppercase tracking-[0.45em] text-sm border transition-all duration-200
+    cursor-pointer relative w-64 py-3 uppercase tracking-[0.45em] text-sm border transition-all duration-200
     ${active
       ? 'border-green-300 text-cyan-300 bg-cyan-500/10 shadow-[0_0_18px_rgba(0,255,255,0.35)]'
       : 'border-[#39ff14]/40 text-[#39ff14]/70 bg-black/40'
@@ -90,18 +93,27 @@ export default function MenuScreen({ onPlay, onLevelSelect, onGuns, onSettings, 
       </div>
 
       {/* ================= MENU ================= */}
-      <div className="relative z-10 mt-10 flex flex-col items-center gap-4 font-mono">
-        {ITEMS.map((item, i) => {
-          const active = selected === i;
+      <div className="relative z-10 mt-10 flex flex-col items-center gap-3 font-mono">
+        {items.map(([label], i) => {
+          const active = selected === i
+
           return (
-            <button key={item.label} type="button"
+            <button
+              key={label}
+              type="button"
               onClick={() => activate(i)}
               onMouseEnter={() => setSelected(i)}
-              className={btnClass(active)}>
-              {item.label}
-              {active && (<span className="absolute -left-4 top-1/2 -translate-y-1/2 text-cyan-300 animate-pulse">▶</span>)}
+              className={btnClass(active)}
+            >
+              {label}
+
+              {active && (
+                <span className="absolute -left-4 top-1/2 -translate-y-1/2 animate-pulse text-cyan-300">
+                  ▶
+                </span>
+              )}
             </button>
-          );
+          )
         })}
       </div>
     </FlightLayout2>

@@ -17,6 +17,7 @@ import {
 import {
     useGameStore,
     SCREEN,
+    GAME_MODE,
 } from "../../../store/gameStore.js"
 
 import { getProgression } from "../constants/progression.js"
@@ -31,7 +32,7 @@ import {
 
 import {
     getDifficultyProfile,
-} from "../difficulty/difficultyScaling.js"
+} from "../difficulty/difficultyConfig.js"
 
 import {
     createWaveComposition,
@@ -141,7 +142,17 @@ export function waveSystem() {
         return
     }
 
-    const baseCount = progression.config?.asteroidCount
+    const survivalBonus =
+        state.mode === GAME_MODE.SURVIVAL
+            ? Math.min(
+                12,
+                Math.floor((state.survivalRound - 1) / 8)
+            )
+            : 0
+
+    const baseCount =
+        progression.config?.asteroidCount +
+        survivalBonus
 
     if (
         !Number.isInteger(baseCount) ||
@@ -162,6 +173,25 @@ export function waveSystem() {
         waveIndex: getWaveIndex(state.level),
         baseCount,
     })
+
+    if (state.mode === GAME_MODE.SURVIVAL) {
+        const round = state.survivalRound - 1
+
+        difficulty.speedMultiplier = Math.min(
+            1.65,
+            difficulty.speedMultiplier + round * 0.003
+        )
+
+        difficulty.aggressionMultiplier = Math.min(
+            2.2,
+            difficulty.aggressionMultiplier + round * 0.008
+        )
+
+        difficulty.healthMultiplier = Math.min(
+            1.3,
+            difficulty.healthMultiplier + round * 0.002
+        )
+    }
 
     const composition = createWaveComposition(
         difficulty.count,

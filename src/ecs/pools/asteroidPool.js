@@ -53,6 +53,8 @@ const pool = createPool({
 
         // AI
         Asteroid.behaviourTimer[id] = 0
+        Asteroid.targetAngle[id] = 0
+        Asteroid.behaviourPhase[id] = 0
         Asteroid.turnRate[id] = 0
         Asteroid.acceleration[id] = 0
         Asteroid.maxSpeed[id] = 0

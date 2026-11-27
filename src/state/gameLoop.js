@@ -1,125 +1,55 @@
 // src/state/gameLoop.js
 
-import {
-    octopusBossSystem,
-} from "../ecs/systems/octopusBossSystem.js"
+import { useGameStore, SCREEN } from "../../store/gameStore.js"
+
+import { startState } from "./startState.js"
+import { resetWeaponVisuals } from "./resetWeaponVisuals.js"
 
 import playerControlSystem from "../ecs/systems/playerControlSystem.js"
-
 import { movementSystem } from "../ecs/systems/movement.js"
-import { collisionSystem } from "../ecs/systems/collisionSystem.js"
 import { boundsSystem } from "../ecs/systems/bounds.js"
-import { combatSystem } from "../ecs/combat/combatSystem.js"
-import { waveSystem } from "../ecs/waves/waveSystem.js"
+import { collisionSystem } from "../ecs/systems/collisionSystem.js"
+import { octopusBossSystem } from "../ecs/systems/octopusBossSystem.js"
 import { trailSystem } from "../ecs/systems/trailSystem.js"
+import { invulnerabilitySystem } from "../ecs/systems/invulnerabilitySystem.js"
+import { statusEffectSystem } from "../ecs/systems/statusEffectSystem.js"
+import { encounterSystem } from "../ecs/systems/encounterSystem.js"
 
-import {
-    invulnerabilitySystem,
-} from "../ecs/systems/invulnerabilitySystem.js"
+import { asteroidBehaviourSystem } from "../ecs/asteroids/asteroidBehaviourSystem.js"
+import { updateBossController } from "../ecs/bosses/bossController.js"
+import { waveSystem } from "../ecs/waves/waveSystem.js"
 
-import {
-    asteroidBehaviourSystem,
-} from "../ecs/asteroids/asteroidBehaviourSystem.js"
+import { combatSystem } from "../ecs/combat/combatSystem.js"
+import { updateCombatScoring } from "../ecs/combat/combatScoring.js"
+import { nearMissSystem } from "../ecs/combat/nearMissSystem.js"
+import { updateImpactFeedback } from "../ecs/combat/impactFeedback.js"
 
-import {
-    laserSystem,
-} from "../ecs/weapons/weaponSystems/laserSystem.js"
-
-import {
-    missileSystem,
-} from "../ecs/weapons/weaponSystems/missileSystem.js"
-
-import {
-    throwerSystem,
-} from "../ecs/weapons/weaponSystems/throwerSystem.js"
-
-import {
-    statusEffectSystem,
-} from "../ecs/systems/statusEffectSystem.js"
-
-import {
-    updateBossController,
-} from "../ecs/bosses/bossController.js"
+import { laserSystem } from "../ecs/weapons/weaponSystems/laserSystem.js"
+import { missileSystem } from "../ecs/weapons/weaponSystems/missileSystem.js"
+import { throwerSystem } from "../ecs/weapons/weaponSystems/throwerSystem.js"
 
 import { exhaustEmitter } from "../fx/gpu/exhaustEmitter.js"
 import { updateEffects } from "../fx/index.js"
 
-import {
-    clearSpatialGrids,
-    insertAsteroid,
-    insertBoss,
-} from "../ecs/constants/spatialGrid.js"
+import { clearSpatialGrids, insertAsteroid, insertBoss } from "../ecs/constants/spatialGrid.js"
 
-import {
-    activeAsteroids,
-} from "../ecs/pools/asteroidPool.js"
-
+import { activeAsteroids } from "../ecs/pools/asteroidPool.js"
 import { bossQuery } from "../ecs/constants/queries.js"
-
-import {
-    useGameStore,
-    SCREEN,
-} from "../../store/gameStore.js"
-
-import { startState } from "./startState.js"
-
-import {
-    encounterSystem,
-} from "../ecs/systems/encounterSystem.js"
-
-import {
-    resetWeaponVisuals,
-} from "./resetWeaponVisuals.js"
-
-import {
-    updateCombatScoring,
-} from "../ecs/combat/combatScoring.js"
-
-import {
-    nearMissSystem,
-} from "../ecs/combat/nearMissSystem.js"
-
-import {
-    updateImpactFeedback,
-} from "../ecs/combat/impactFeedback.js"
-
-// ============================================================
-// STATE
-// ============================================================
+import { hazardSystem } from "../ecs/systems/hazardSystem.js"
 
 function playing() {
-    const state = useGameStore.getState()
-
-    return (
-        state.screen === SCREEN.PLAY &&
-        !state.paused
-    )
+    const { screen, paused } = useGameStore.getState()
+    return screen === SCREEN.PLAY && !paused
 }
 
 function fighting() {
-    return (
-        playing() &&
-        startState.encounterPhase === "active"
-    )
+    return startState.encounterPhase === "active" && playing()
 }
-
-// ============================================================
-// SPATIAL GRID
-// ============================================================
-
-// Index current asteroid and boss positions.
-//
-// Octopus anchoring is handled by octopusBossSystem(),
-// which runs before the collision grid is built.
 
 function rebuildSpatialGrid() {
     clearSpatialGrids()
 
-    for (
-        let i = 0;
-        i < activeAsteroids.length;
-        i++
-    ) {
+    for (let i = 0; i < activeAsteroids.length; i++) {
         insertAsteroid(activeAsteroids[i])
     }
 
@@ -130,74 +60,35 @@ function rebuildSpatialGrid() {
     }
 }
 
-// ============================================================
-// EFFECTS
-// ============================================================
-
-function effects(dt) {
+function updateVisualEffects(dt) {
     trailSystem()
     exhaustEmitter()
     updateEffects(dt)
 }
 
-// ============================================================
-// MAIN LOOP
-// ============================================================
+function updateClearingPhase(dt) {
+    resetWeaponVisuals()
 
-export function gameLoop(shootState, dt) {
-    if (!playing()) return
+    movementSystem()
+    boundsSystem()
 
-    updateImpactFeedback(dt)
-    waveSystem()
+    updateVisualEffects(dt)
+    encounterSystem(dt)
+}
 
-    // --------------------------------------------------------
-    // CLEARING PHASE
-    // --------------------------------------------------------
-
-    if (startState.encounterPhase === "clearing") {
-        resetWeaponVisuals()
-
-        movementSystem()
-        boundsSystem()
-
-        effects(dt)
-        encounterSystem(dt)
-
-        return
-    }
-
-    if (!fighting()) return
-
-    // --------------------------------------------------------
-    // SCORING
-    // --------------------------------------------------------
-
+function updateActivePhase(shootState, dt) {
     updateCombatScoring(dt)
-
-    // --------------------------------------------------------
-    // PLAYER AND AI
-    // --------------------------------------------------------
 
     invulnerabilitySystem()
     playerControlSystem(shootState)
-
     updateBossController()
     asteroidBehaviourSystem()
 
     if (!fighting()) return
 
-    // --------------------------------------------------------
-    // MISSILE GUIDANCE
-    // --------------------------------------------------------
-
-    // Missile targeting currently scans the active entity
-    // pools directly, so no spatial rebuild is required here.
-
     missileSystem()
 
-    // --------------------------------------------------------
-    // MOVEMENT
-    // --------------------------------------------------------
+    hazardSystem(useGameStore.getState().level, dt)
 
     movementSystem()
     boundsSystem()
@@ -205,35 +96,18 @@ export function gameLoop(shootState, dt) {
 
     if (!fighting()) return
 
-    // --------------------------------------------------------
-    // COLLISION GRID
-    // --------------------------------------------------------
-
-    // Build using positions after movement and bounds.
-
     rebuildSpatialGrid()
 
-    collisionSystem()
+    const positionsChanged = collisionSystem()
 
     if (!fighting()) return
 
-    // --------------------------------------------------------
-    // NEAR MISSES
-    // --------------------------------------------------------
-
     nearMissSystem(dt)
 
-    // Collision resolution can displace entities.
-    boundsSystem()
-
-    // --------------------------------------------------------
-    // COMBAT GRID
-    // --------------------------------------------------------
-
-    // Refresh after collision separation and wrapping.
-    // Combat, laser and thrower share this snapshot.
-
-    rebuildSpatialGrid()
+    if (positionsChanged) {
+        boundsSystem()
+        rebuildSpatialGrid()
+    }
 
     combatSystem()
 
@@ -241,9 +115,18 @@ export function gameLoop(shootState, dt) {
     if (fighting()) throwerSystem()
     if (fighting()) statusEffectSystem()
 
-    // --------------------------------------------------------
-    // EFFECTS
-    // --------------------------------------------------------
+    if (playing()) updateVisualEffects(dt)
+}
 
-    if (playing()) effects(dt)
+export function gameLoop(shootState, dt) {
+    if (!playing()) return
+
+    updateImpactFeedback(dt)
+    waveSystem()
+
+    if (startState.encounterPhase === "clearing") {
+        updateClearingPhase(dt)
+    } else if (fighting()) {
+        updateActivePhase(shootState, dt)
+    }
 }

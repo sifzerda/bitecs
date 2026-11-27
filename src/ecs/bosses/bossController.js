@@ -72,102 +72,108 @@ const BASE = {
   lead: 0.2,
   sweep: 0,
 
-  predictionStrength: 0.2,
+  predictionStrength: 0.8,
 }
 
 export const BOSS_PATTERNS = {
   shotgun: {
-    range: 6,
-    warning: 0.32,
-    recover: 0.85,
+    range: 5.5,
+    speed: 4.5,
+    warning: 0.38,
+    recover: 0.95,
     shots: 2,
     gap: 0.32,
     attack: 0.65,
     turn: 5.5,
-    lead: 0.12,
+    lead: 0.15,
+    sweep: 0.15,
   },
 
   machinegun: {
     range: 8,
-    warning: 0.22,
-    shots: 6,
+    speed: 4.5,
+    warning: 0.32,
+    shots: 7,
     gap: 0.1,
-    attack: 0.75,
-    recover: 0.75,
+    attack: 0.8,
+    recover: 0.85,
     turn: 6,
     attackTurn: 3.2,
-    sweep: 0.24,
-    lead: 0.18,
+    sweep: 0.65,
+    lead: 0.22,
   },
 
   cryogun: {
     range: 3.8,
     speed: 3.8,
-    warning: 0.35,
+    warning: 0.45,
     attack: 1,
-    recover: 0.9,
+    recover: 1.1,
     turn: 5,
-    attackTurn: 2.5,
+    attackTurn: 2,
     lead: 0,
   },
 
   grenadegun: {
     range: 8,
-    warning: 0.45,
+    warning: 0.55,
     shots: 2,
     gap: 0.45,
     attack: 0.8,
-    recover: 1,
-    lead: 0.35,
+    recover: 1.2,
+    lead: 0.45,
     turn: 4.5,
+    sweep: 0.25,
   },
 
   acidthrowergun: {
     range: 3.8,
-    speed: 4,
-    warning: 0.3,
-    attack: 1,
-    recover: 0.85,
-    attackTurn: 3,
+    speed: 4.2,
+    warning: 0.4,
+    attack: 1.1,
+    recover: 0.95,
+    attackTurn: 2.7,
     lead: 0,
   },
 
   missilegun: {
     range: 9,
-    warning: 0.5,
-    shots: 1,
-    attack: 0.35,
-    recover: 1.15,
+    warning: 0.55,
+    shots: 2,
+    gap: 0.3,
+    attack: 0.65,
+    recover: 1.3,
     turn: 4.2,
+    sweep: 0.6,
     lead: 0,
   },
 
   flamethrowergun: {
     range: 4.3,
-    speed: 4,
-    warning: 0.35,
-    attack: 1.1,
-    recover: 0.9,
+    speed: 4.5,
+    warning: 0.45,
+    attack: 1.25,
+    recover: 1,
     turn: 5.5,
-    attackTurn: 3.4,
+    attackTurn: 2.8,
     lead: 0,
   },
 
   lasergun: {
     range: 10,
-    warning: 0.55,
-    attack: 0.85,
-    recover: 1,
+    warning: 0.7,
+    attack: 0.9,
+    recover: 1.15,
     turn: 4.5,
-    attackTurn: 1.6,
+    attackTurn: 1.4,
     lead: 0,
   },
 
   plasmagun: {
     range: 10,
-    warning: 0.45,
-    attack: 1,
-    recover: 0.95,
+    warning: 0.5,
+    attack: 1.1,
+    recover: 1,
     attackTurn: 2,
     lead: 0,
   },
@@ -178,11 +184,11 @@ export const BOSS_PATTERNS = {
 // ============================================================
 
 function getTargetAngle(id, playerId, weapon, pattern) {
-  const isProjectile = weapon.category === "bullet"
-
-  const lead = isProjectile
-    ? Math.min(pattern.lead ?? 0, 0.25) *
-      (pattern.predictionStrength ?? 0.2)
+  const lead = weapon.category === "bullet"
+    ? Math.min(
+      pattern.lead ?? 0,
+      0.6
+    ) * (pattern.predictionStrength ?? 1)
     : 0
 
   return aimAtPlayer(id, playerId, lead)
@@ -229,7 +235,12 @@ function enterState(state, phase, id) {
 
   if (phase === "recover") {
     state.cycles++
-    state.orbitDirection *= -1
+
+    const reverseChance = state.combatPhase === 3 ? 0.8 : state.combatPhase === 2 ? 0.65 : 0.5
+
+    if (Math.random() < reverseChance) {
+      state.orbitDirection *= -1
+    }
   }
 }
 
@@ -257,7 +268,8 @@ function initializeBoss(state, id, type, weaponId, boss) {
 
   state.pattern = resolveBossPattern(
     state.basePattern,
-    state.combatPhase
+    state.combatPhase,
+    getWeapon(weaponId)?.category
   )
 
   state.movementStrategy =
@@ -268,20 +280,23 @@ function initializeBoss(state, id, type, weaponId, boss) {
   state.lockedAngle = Rotation[id]
 }
 
-function updateCombatPhase(state, id) {
-  const next = getBossCombatPhase(
-    Health.current[id],
-    Health.max[id]
-  )
+function updateCombatPhase(state, id, weapon) {
+  // Finish the current warning and attack before
+  // introducing a new combat pattern.
+
+  if (
+    state.phase === "warning" || state.phase === "attack"
+  ) {
+    return
+  }
+
+  const next = getBossCombatPhase(Health.current[id], Health.max[id])
 
   if (next === state.combatPhase) return
 
   state.combatPhase = next
 
-  state.pattern = resolveBossPattern(
-    state.basePattern,
-    next
-  )
+  state.pattern = resolveBossPattern(state.basePattern, next, weapon.category)
 }
 
 // ============================================================
@@ -323,7 +338,7 @@ const PHASE_HANDLERS = {
     const reach =
       weapon.category === "bullet"
         ? (weapon.speed ?? 10) *
-          (weapon.lifetime ?? 1)
+        (weapon.lifetime ?? 1)
         : weapon.range ?? p.range
 
     if (
@@ -409,7 +424,14 @@ const PHASE_HANDLERS = {
       dt,
     })
 
-    if (state.timer >= p.attack) {
+    const burstComplete =
+      weapon.category !== "bullet" ||
+      state.shots >= p.shots
+
+    if (
+      state.timer >= p.attack &&
+      burstComplete
+    ) {
       enterState(state, "recover", id)
 
       clearBossWeapons()
@@ -507,7 +529,7 @@ export function updateBossController() {
     initializeBoss(state, id, type, weaponId, boss)
   }
 
-  updateCombatPhase(state, id)
+  updateCombatPhase(state, id, weapon)
 
   const dt = Math.min(
     Math.max(world.time.delta, 0),

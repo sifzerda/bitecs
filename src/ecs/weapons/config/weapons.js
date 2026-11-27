@@ -131,3 +131,79 @@ export function getWeapon(id) {
 }
 
 if (import.meta.env?.DEV) validateWeapons(WEAPONS)
+
+export const MAX_UPGRADE_LEVEL = 3
+
+export const UPGRADE_TYPES = Object.freeze([
+    "power",
+    "performance",
+    "specialization",
+])
+
+export const EMPTY_UPGRADES = Object.freeze({
+    power: 0,
+    performance: 0,
+    specialization: 0,
+})
+
+const SPECIALIZATIONS = {
+    raygun: ["speed", 0.12],
+    shotgun: ["spreadAngle", -0.12],
+    machinegun: ["speed", 0.15],
+    cryocannon: ["freezeDuration", 0.15],
+    grenadegun: ["explosionRadius", 0.12],
+    acidsprayer: ["corrosionDamage", 0.2],
+    missilegun: ["turnRate", 0.2],
+    flamethrower: ["corrosionDamage", 0.2],
+    lasergun: ["directDamage", 0.1],
+    plasmagun: ["directDamage", 0.1],
+}
+
+const playerWeapons = [...WEAPONS]
+
+export function getUpgradeCost(level) {
+    return level + 1
+}
+
+export function getPlayerWeapon(id) {
+    return playerWeapons[id] ?? playerWeapons[0]
+}
+
+export function applyWeaponUpgrades(id, upgrades) {
+    const base = WEAPONS[id]
+
+    if (!base) return false
+
+    const {
+        power = 0,
+        performance = 0,
+        specialization = 0,
+    } = upgrades
+
+    const weapon = { ...base }
+
+    weapon.directDamage = base.directDamage * (1 + power * 0.15)
+
+    if (base.category === "bullet") {
+        weapon.fireRate = base.fireRate / (1 + performance * 0.12)
+    } else {
+        weapon.range = base.range * (1 + performance * 0.1)
+    }
+
+    const special = SPECIALIZATIONS[base.name]
+
+    if (special) {
+        const [property, multiplier] = special
+        weapon[property] = (weapon[property] ?? 0) * (1 + specialization * multiplier)
+    }
+
+    playerWeapons[id] = Object.freeze(weapon)
+
+    return true
+}
+
+export function resetWeaponUpgrades() {
+    for (let i = 0; i < WEAPONS.length; i++) {
+        playerWeapons[i] = WEAPONS[i]
+    }
+}

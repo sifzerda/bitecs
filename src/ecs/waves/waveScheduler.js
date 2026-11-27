@@ -3,68 +3,58 @@
 import { Position, Asteroid } from "../constants/components.js"
 import { playerQuery } from "../constants/queries.js"
 import { ASTEROID_TYPE } from "../asteroids/asteroidTypes.js"
-
-import {
-    activeAsteroids,
-    spawnAsteroid,
-} from "../asteroids/AsteroidManager.js"
-
-import {
-    createFormationPositions,
-    chooseFormation,
-} from "../difficulty/spawnFormations.js"
-
-import { getSpawnPacing } from "../difficulty/spawnPacing.js"
-
-import {
-    createAdaptivePacingState,
-    recordAdaptiveKill,
-    updateAdaptivePacing,
-    getAdaptivePacing,
-} from "../difficulty/adaptivePacing.js"
-
-import {
-    getPendingWave,
-    setPendingWave,
-    clearPendingWave,
-    getRemainingAsteroidCount,
-} from "./waveState.js"
-
-import {
-    addSpawnWarnings,
-    clearSpawnWarnings,
-} from "./spawnWarningState.js"
-
+import { activeAsteroids, spawnAsteroid } from "../asteroids/AsteroidManager.js"
+import { createFormationPositions, chooseFormation } from "../difficulty/spawnFormations.js"
+import { getSpawnPacing } from "../difficulty/difficultyConfig.js"
+import { createAdaptivePacingState, recordAdaptiveKill, updateAdaptivePacing, getAdaptivePacing } from "../difficulty/adaptivePacing.js"
+import { getPendingWave, setPendingWave, clearPendingWave, getRemainingAsteroidCount } from "./waveState.js"
+import { addSpawnWarnings, clearSpawnWarnings } from "./spawnWarningState.js"
 import { startState } from "../../state/startState.js"
-
-import {
-    updateCompositionAdaptation,
-} from "../difficulty/compositionAdaptation.js"
+import { updateCompositionAdaptation } from "../difficulty/compositionAdaptation.js"
 
 const RETRY_DELAY = 0.1
 const POOL_CAPACITY = 128
 const WARNING_DURATION = 0.75
 const MAX_SPAWNS_PER_UPDATE = 8
 
-function finishWaveComposition(wave) {
+export function finishScheduledWave() {
+    const wave = getPendingWave()
+
+    if (!wave) return false
+
+    if (
+        wave.queue.length > 0 ||
+        activeAsteroids.length > 0
+    ) {
+        return false
+    }
+
     const averagePressure =
         wave.pressureSamples > 0
             ? wave.pressureTotal / wave.pressureSamples
             : 0.5
 
+    const killRate =
+        wave.duration > 0
+            ? wave.adaptive.totalKills / wave.duration
+            : 0
+
     updateCompositionAdaptation({
-        killRate: wave.adaptive.killRate,
+        killRate,
         averagePressure,
         duration: wave.duration,
     })
+
+    clearPendingWave()
+    syncRemaining()
+
+    return true
 }
 
-const clamp = (value, min, max) =>
-    Math.max(min, Math.min(max, value))
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value))
 
 function syncRemaining() {
-    startState.asteroidsRemaining =
-        getRemainingAsteroidCount()
+    startState.asteroidsRemaining = getRemainingAsteroidCount()
 }
 
 function getPlayerPosition() {
@@ -83,8 +73,7 @@ function countActiveSplitters() {
 
     for (const id of activeAsteroids) {
         if (
-            Asteroid.active[id] === 1 &&
-            Asteroid.type[id] === ASTEROID_TYPE.SPLITTER
+            Asteroid.active[id] === 1 && Asteroid.type[id] === ASTEROID_TYPE.SPLITTER
         ) {
             count++
         }
@@ -95,25 +84,16 @@ function countActiveSplitters() {
 
 function findEligibleIndex(wave) {
     if (
-        countActiveSplitters() <
-        wave.pacing.maxSplitters
+        countActiveSplitters() < wave.pacing.maxSplitters
     ) {
         return wave.queue.length > 0 ? 0 : -1
     }
 
-    return wave.queue.findIndex(
-        (type) => type !== ASTEROID_TYPE.SPLITTER
-    )
+    return wave.queue.findIndex((type) => type !== ASTEROID_TYPE.SPLITTER)
 }
 
 function activeLimit(wave) {
-    return Math.max(
-        1,
-        Math.min(
-            wave.pacing.maxActive,
-            POOL_CAPACITY - wave.pacing.poolReserve
-        )
-    )
+    return Math.max(1, Math.min(wave.pacing.maxActive, POOL_CAPACITY - wave.pacing.poolReserve))
 }
 
 function updatePressure(wave, dt) {
@@ -123,9 +103,10 @@ function updatePressure(wave, dt) {
         maxActive: activeLimit(wave),
     })
 
-    wave.currentPacing = getAdaptivePacing(
+    getAdaptivePacing(
         wave.adaptive,
-        wave.pacing
+        wave.pacing,
+        wave.currentPacing
     )
 }
 
@@ -283,9 +264,7 @@ export function updateWaveScheduler(dt) {
     wave.pressureSamples += delta
 
     if (wave.queue.length === 0) {
-        finishWaveComposition(wave)
-        clearPendingWave()
-        syncRemaining()
+        wave.stage = "draining"
         return
     }
 
@@ -359,8 +338,7 @@ export function updateWaveScheduler(dt) {
     }
 
     if (wave.queue.length === 0) {
-        finishWaveComposition(wave)
-        clearPendingWave()
+        wave.stage = "draining"
     }
 
     syncRemaining()

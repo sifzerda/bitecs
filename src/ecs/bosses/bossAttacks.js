@@ -10,8 +10,10 @@ import {
 import { spawnBossBullet } from "../spawn.js"
 import { activeAsteroids } from "../pools/asteroidPool.js"
 
-import { bossLaserState } from "../weapons/weaponState/bossLaserState.js"
-import { bossThrowerState } from "../weapons/weaponState/bossThrowerState.js"
+import {
+    bossLaserState,
+    bossThrowerState,
+} from "../weapons/weaponState.js"
 
 import { killAsteroid } from "../systems/entityDeath.js"
 import { damagePlayer } from "../systems/playerDamage.js"

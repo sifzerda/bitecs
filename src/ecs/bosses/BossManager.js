@@ -88,37 +88,13 @@ function initializeWeapon(id, config) {
   BossAI.weapon[id] = gunType?.weaponId ?? 0
 }
 
-function initializeMovement(id) {
-  BossAI.moveTimer[id] = 0
-  BossAI.moveRotation[id] = 0
-  BossAI.strafeDirection[id] = Math.random() < 0.5 ? -1 : 1
-  BossAI.aggression[id] = 0.35 + Math.random() * 0.55
-}
-
-function initializeAiming(id) {
-  BossAI.targetRotation[id] = Rotation[id]
-
-  BossAI.aimError[id] = 0
-
-  BossAI.aimErrorTimer[id] = 0.2 + Math.random() * 0.6
-}
-
-function initializeCombat(id) {
-  // Initial attack delay
-  BossAI.shootTimer[id] = 0.5 + Math.random() * 0.5
-
-  // Beam state
-  BossAI.beamCycleTimer[id] = 3
+function initializeAI(id) {
+  BossAI.shootTimer[id] = 0
   BossAI.beamActive[id] = 0
 
-  // Burst state
-  BossAI.burstRemaining[id] = 0
-  BossAI.burstGapTimer[id] = 0
-
-  // Tactical state
+  BossAI.targetRotation[id] = Rotation[id]
   BossAI.state[id] = 0
-  BossAI.stateTimer[id] = 1.5 + Math.random() * 1.3
-  BossAI.attackTimer[id] = 0
+
   BossAI.decisionCooldown[id] = 0
 }
 
@@ -131,10 +107,7 @@ export function spawnBoss(bossKey = "shotgun") {
   const config = BOSSES[bossIndex]
 
   if (!config) {
-    console.error(
-      "[BossManager] Invalid boss configuration:",
-      bossKey
-    )
+    console.error("[BossManager] Invalid boss configuration:", bossKey)
 
     return -1
   }
@@ -146,11 +119,10 @@ export function spawnBoss(bossKey = "shotgun") {
   initializeHealth(id, config)
   initializeStatusEffects(id)
   initializeWeapon(id, config)
-  initializeMovement(id)
-  initializeAiming(id)
-  initializeCombat(id)
+  initializeAI(id)
 
   BossType.typeIndex[id] = bossIndex
+  BossType.spawnVersion[id] = (BossType.spawnVersion[id] + 1) >>> 0
 
   // Specialized bosses
   if (config.key === "octopus") {

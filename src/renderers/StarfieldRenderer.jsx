@@ -3,7 +3,6 @@
 import * as THREE from "three"
 import { useEffect, useMemo, useRef } from "react"
 import { useFrame, useThree } from "@react-three/fiber"
-
 import { useGameStore, SCREEN } from "../../store/gameStore.js"
 
 // ============================================================
@@ -12,14 +11,19 @@ import { useGameStore, SCREEN } from "../../store/gameStore.js"
 
 const FIELD_Z = -5
 const PADDING = 1.4
-const DPR_LIMIT = 1.5
 
-const STAR_COUNTS = [2000, 2200, 700, 500, 55]
-const STAR_TOTAL = STAR_COUNTS.reduce((a, b) => a + b, 0)
+const BASE_STAR_COUNTS = [
+    2000,
+    2200,
+    700,
+    500,
+    55,
+]
 
 const MAX_METEORS = 24
-const NEBULA_FPS = 10
-const NEBULA_SCALE = 0.5
+const NEBULA_FPS = 8
+const NEBULA_SCALE = 0.4
+const NEBULA_INTERVAL = 1 / NEBULA_FPS
 
 const ANGLE = THREE.MathUtils.degToRad(-32)
 const COS = Math.cos(ANGLE)
@@ -40,8 +44,7 @@ const METEOR_COLORS = [
     [0.89, 0.35, 0.16],
 ]
 
-const rand = (min = 0, max = 1) =>
-    min + Math.random() * (max - min)
+const rand = (min = 0, max = 1) => min + Math.random() * (max - min)
 
 const gaussian = () =>
     Math.sqrt(-2 * Math.log(Math.max(Math.random(), 1e-8))) *
@@ -86,7 +89,6 @@ void main() {
 }
 `
 
-
 const skyFragment = /* glsl */ `
 varying vec2 vUv;
 
@@ -112,10 +114,7 @@ varying vec2 vUv;
 uniform float uTime;
 
 float hash(vec2 p) {
-    return fract(
-        sin(dot(p, vec2(127.1, 311.7))) *
-        43758.5453
-    );
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
 
 float noise(vec2 p) {
@@ -125,16 +124,8 @@ float noise(vec2 p) {
     f = f * f * (3.0 - 2.0 * f);
 
     return mix(
-        mix(
-            hash(i),
-            hash(i + vec2(1.0, 0.0)),
-            f.x
-        ),
-        mix(
-            hash(i + vec2(0.0, 1.0)),
-            hash(i + vec2(1.0, 1.0)),
-            f.x
-        ),
+        mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
         f.y
     );
 }
@@ -157,10 +148,7 @@ void main() {
 
     float a = radians(-32.0);
 
-    mat2 rotation = mat2(
-        cos(a), -sin(a),
-        sin(a), cos(a)
-    );
+    mat2 rotation = mat2(cos(a), -sin(a), sin(a), cos(a));
 
     vec2 p = rotation * uv;
 
@@ -171,10 +159,7 @@ void main() {
     float clouds = fbm(p * 3.0 + 5.0);
     float detail = fbm(p * 8.0 - 12.0);
 
-    float density =
-        band *
-        smoothstep(0.25, 0.75, clouds) *
-        (0.5 + detail);
+    float density = band * smoothstep(0.25, 0.75, clouds) * (0.5 + detail);
 
 vec3 cyan = vec3(0.01, 0.24, 0.42);
 vec3 blue = vec3(0.005, 0.035, 0.22);
@@ -183,12 +168,9 @@ vec3 violet = vec3(0.10, 0.015, 0.25);
     vec3 color = mix(blue, cyan, clouds);
     color = mix(color, violet, detail * 0.5);
 
-    float vignette =
-        1.0 - smoothstep(0.8, 1.6, length(uv));
+    float vignette = 1.0 - smoothstep(0.8, 1.6, length(uv));
 
-gl_FragColor = vec4(
-    color * density * vignette * 0.16,
-    1.0
+gl_FragColor = vec4(color * density * vignette * 0.16, 1.0
 );
 }
 `
@@ -224,9 +206,7 @@ function createNebula(gl, width, height) {
 
     const geometry = new THREE.PlaneGeometry(2, 2)
     const scene = new THREE.Scene()
-    const camera = new THREE.OrthographicCamera(
-        -1, 1, 1, -1, 0, 1
-    )
+    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
 
     const quad = new THREE.Mesh(geometry, material)
     scene.add(quad)
@@ -260,45 +240,45 @@ function createNebula(gl, width, height) {
     }
 }
 
-function Background({ width, height, clock, dpr }) {
+function Background({
+    width,
+    height,
+    clock,
+    dpr,
+    graphics,
+}) {
     const gl = useThree((s) => s.gl)
-
+    const interval = 1 / graphics.nebulaFPS
     const nebulaRef = useRef(null)
-    const displayRef = useRef(null)
     const accumulator = useRef(0)
 
-    const skyMaterial = useMemo(
-        () => makeMaterial(
-            planeVertex,
-            skyFragment,
-            {},
-            {
-                transparent: false,
-                blending: THREE.NoBlending,
-                depthTest: false,
-            }
-        ),
-        []
+    const skyMaterial = useMemo(() => makeMaterial(
+        planeVertex,
+        skyFragment,
+        {},
+        {
+            transparent: false,
+            blending: THREE.NoBlending,
+            depthTest: false,
+        }
+    ), []
     )
 
-    const displayMaterial = useMemo(
-        () => new THREE.MeshBasicMaterial({
-            transparent: true,
-            depthWrite: false,
-            depthTest: true,
-            blending: THREE.AdditiveBlending,
-            toneMapped: false,
-        }),
-        []
+    const displayMaterial = useMemo(() => new THREE.MeshBasicMaterial({
+        transparent: true,
+        depthWrite: false,
+        depthTest: true,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+    }), []
     )
 
     useEffect(() => {
         const pixels = gl.getSize(new THREE.Vector2())
 
-        const nebula = createNebula(
-            gl,
-            Math.floor(pixels.x * dpr * NEBULA_SCALE),
-            Math.floor(pixels.y * dpr * NEBULA_SCALE)
+        const nebula = createNebula(gl,
+            Math.max(1, Math.floor(pixels.x * dpr * graphics.nebulaScale)),
+            Math.max(1, Math.floor(pixels.y * dpr * graphics.nebulaScale))
         )
 
         nebulaRef.current = nebula
@@ -307,14 +287,22 @@ function Background({ width, height, clock, dpr }) {
 
         // First render happens in useFrame, when the
         // WebGL renderer is ready.
-        accumulator.current = 1 / NEBULA_FPS
+        accumulator.current = interval
 
         return () => {
             nebulaRef.current = null
             displayMaterial.map = null
             nebula.dispose()
         }
-    }, [gl, width, height, dpr, displayMaterial])
+    }, [
+        gl,
+        width,
+        height,
+        dpr,
+        displayMaterial,
+        graphics.nebulaScale,
+        interval,
+    ])
 
     useEffect(() => () => {
         skyMaterial.dispose()
@@ -323,17 +311,17 @@ function Background({ width, height, clock, dpr }) {
 
     useFrame((_, delta) => {
         const nebula = nebulaRef.current
+
         if (!nebula) return
 
         if (!isPaused()) {
             accumulator.current += Math.min(delta, 0.05)
         }
 
-        if (accumulator.current < 1 / NEBULA_FPS) {
-            return
-        }
+        if (accumulator.current < interval) return
 
-        accumulator.current = 0
+        accumulator.current %= interval
+
         nebula.render(clock.current)
     }, -1)
 
@@ -353,7 +341,6 @@ function Background({ width, height, clock, dpr }) {
             </mesh>
 
             <mesh
-                ref={displayRef}
                 material={displayMaterial}
                 position={[0, 0, FIELD_Z - 3]}
                 renderOrder={-9}
@@ -471,7 +458,10 @@ void main() {
 // Generate in normalized coordinates.
 // Resizing changes the object scale, not the buffers.
 
-function createStars() {
+function createStars(density) {
+    const STAR_COUNTS = BASE_STAR_COUNTS.map((count, index) => index === 4 ? count : Math.max(1, Math.round(count * density)))
+    const STAR_TOTAL = STAR_COUNTS.reduce((sum, count) => sum + count, 0)
+
     const positions = new Float32Array(STAR_TOTAL * 3)
     const sizes = new Float32Array(STAR_TOTAL)
     const phases = new Float32Array(STAR_TOTAL)
@@ -607,23 +597,20 @@ function createStars() {
 // STAR RENDERER
 // ============================================================
 
-function Stars({ width, height, dpr, clock }) {
-    const geometry = useMemo(createStars, [])
-
-    const material = useMemo(
-        () => makeMaterial(
-            starVertex,
-            starFragment,
-            {
-                uTime: 0,
-                uDpr: dpr,
-                uColors: COLORS.map(
-                    (color) => new THREE.Color(color)
-                ),
-            }
-        ),
-        []
-    )
+function Stars({
+    width,
+    height,
+    dpr,
+    clock,
+    density,
+}) {
+    const geometry = useMemo(() => createStars(density), [density])
+    const material = useMemo(() => makeMaterial(starVertex, starFragment,
+        {
+            uTime: 0,
+            uDpr: dpr,
+            uColors: COLORS.map((color) => new THREE.Color(color)),
+        }), [])
 
     useEffect(() => () => {
         geometry.dispose()
@@ -784,21 +771,19 @@ function createMeteorResources() {
 // SHOOTING STARS
 // ============================================================
 
-function ShootingStars({ width, height }) {
+function ShootingStars({
+    width,
+    height,
+    maxMeteors,
+}) {
     const resources = useMemo(createMeteorResources, [])
-
-    const starsRef = useRef(
-        Array(MAX_METEORS).fill(null)
-    )
+    const starsRef = useRef(Array(MAX_METEORS).fill(null))
 
     const pendingRef = useRef([])
     const nextSpawnRef = useRef(rand(1.5, 4))
     const nextShowerRef = useRef(rand(10, 22))
 
-    useEffect(
-        () => () => resources.dispose(),
-        [resources]
-    )
+    useEffect(() => () => resources.dispose(), [resources])
 
     useFrame((_, rawDelta) => {
         if (isPaused()) return
@@ -813,24 +798,14 @@ function ShootingStars({ width, height }) {
         let dynamicDirty = false
 
         function spawn(dim = false) {
-            const slot = stars.findIndex((star) => !star)
+            const slot = stars.findIndex((star, index) => index < maxMeteors && !star)
+
             if (slot < 0) return
 
-            const angle = THREE.MathUtils.degToRad(
-                rand(-38, -18)
-            )
-
-            const speed = rand(
-                dim ? 3 : 3.5,
-                6.5
-            )
-
-            const margin =
-                Math.max(width, height) * 0.25
-
-            const color = METEOR_COLORS[
-                Math.floor(Math.random() * METEOR_COLORS.length)
-            ]
+            const angle = THREE.MathUtils.degToRad(rand(-38, -18))
+            const speed = rand(dim ? 3 : 3.5, 6.5)
+            const margin = Math.max(width, height) * 0.25
+            const color = METEOR_COLORS[Math.floor(Math.random() * METEOR_COLORS.length)]
 
             const star = {
                 x: -width / 2 - margin,
@@ -849,22 +824,14 @@ function ShootingStars({ width, height }) {
             data.offsets[slot * 3 + 1] = star.y
             data.offsets[slot * 3 + 2] = FIELD_Z + 1
 
-            data.scales[slot * 2] = rand(
-                dim ? 2.5 : 3.5,
-                dim ? 5 : 6
-            )
-
-            data.scales[slot * 2 + 1] =
-                dim ? 0.015 : 0.025
+            data.scales[slot * 2] = rand(dim ? 2.5 : 3.5, dim ? 5 : 6)
+            data.scales[slot * 2 + 1] = dim ? 0.015 : 0.025
 
             data.rotations[slot] = angle
             data.colors.set(color, slot * 3)
             data.opacities[slot] = 0
 
-            geometry.instanceCount = Math.max(
-                geometry.instanceCount,
-                slot + 1
-            )
+            geometry.instanceCount = Math.max(geometry.instanceCount, slot + 1)
 
             staticDirty = true
             dynamicDirty = true
@@ -965,9 +932,13 @@ function ShootingStars({ width, height }) {
         }
 
         // No need to draw the meteor pool when empty.
-        if (!stars.some(Boolean)) {
-            geometry.instanceCount = 0
+        let count = geometry.instanceCount
+
+        while (count > 0 && !stars[count - 1]) {
+            count--
         }
+
+        geometry.instanceCount = count
     })
 
     return (
@@ -984,26 +955,18 @@ function ShootingStars({ width, height }) {
 // MAIN RENDERER
 // ============================================================
 
-export function StarfieldRenderer() {
-    const viewport = useThree((s) => s.viewport)
-    const gl = useThree((s) => s.gl)
+export function StarfieldRenderer({ graphics }) {
+    const viewport = useThree(s => s.viewport)
+    const dpr = useThree(s => s.viewport.dpr)
 
     const clock = useRef(0)
 
     const width = viewport.width * PADDING
     const height = viewport.height * PADDING
 
-    const dpr = Math.min(
-        gl.getPixelRatio(),
-        DPR_LIMIT
-    )
-
     useFrame((_, delta) => {
         if (!isPaused()) {
-            clock.current += Math.min(
-                Math.max(delta, 0),
-                0.05
-            )
+            clock.current += Math.min(Math.max(delta, 0), 0.05)
         }
     }, -2)
 
@@ -1014,6 +977,7 @@ export function StarfieldRenderer() {
                 height={height}
                 dpr={dpr}
                 clock={clock}
+                graphics={graphics}
             />
 
             <Stars
@@ -1021,12 +985,16 @@ export function StarfieldRenderer() {
                 height={height}
                 dpr={dpr}
                 clock={clock}
+                density={graphics.stars}
             />
 
-            <ShootingStars
-                width={width}
-                height={height}
-            />
+            {graphics.meteors > 0 && (
+                <ShootingStars
+                    width={width}
+                    height={height}
+                    maxMeteors={graphics.meteors}
+                />
+            )}
         </>
     )
 }

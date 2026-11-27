@@ -12,6 +12,7 @@ export function LevelCompleteScreen({ onContinue, onGuns, onMenu }) {
   const reward = useGameStore(state => state.pendingUnlockWeapon)
   const final = level >= TOTAL_LEVELS
   const gun = reward == null ? null : getGunTypeByWeaponId(reward)
+  const points = useGameStore(state => state.upgradePoints)
 
   useScreenKeys({
     enter: () => onContinue?.(),
@@ -25,6 +26,13 @@ export function LevelCompleteScreen({ onContinue, onGuns, onMenu }) {
       <div className="mx-auto max-w-xl text-center font-mono text-white/80">
         <p className="mt-8 text-cyan-300">{formatLevelLabel(level)} CLEARED</p>
         <p className="mt-4">Score {startState.score.toLocaleString()} · Lives {startState.lives}</p>
+
+        <div className="mt-6 rounded border border-cyan-400/20 bg-cyan-400/5 p-4">
+          <p className="text-xs text-white/50">AVAILABLE UPGRADE POINTS</p>
+          <p className="mt-2 text-2xl text-cyan-300">{points}</p>
+          <p className="mt-2 text-xs text-white/50">Visit the armoury to upgrade unlocked weapons.</p>
+        </div>
+
         {gun &&
           <div className="mt-6 border border-yellow-400/50 bg-yellow-400/5 p-6">
             <p className="text-xs text-yellow-200">NEW WEAPON UNLOCKED</p>

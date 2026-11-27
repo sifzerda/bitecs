@@ -1,46 +1,19 @@
 // src/ecs/systems/entityDeath.js
 
 import { bossQuery } from "../constants/queries.js"
-
 import { destroyBoss } from "../bosses/BossManager.js"
-
-import {
-    destroyAsteroid,
-} from "../asteroids/AsteroidManager.js"
-
-import {
-    getRemainingAsteroidCount,
-} from "../waves/waveState.js"
-
+import { destroyAsteroid } from "../asteroids/AsteroidManager.js"
+import { getRemainingAsteroidCount } from "../waves/waveState.js"
 import { startState } from "../../state/startState.js"
 import { useGameStore } from "../../../store/gameStore.js"
-
 import { emitEffect } from "../../fx/effects.js"
 import { EFFECT } from "../../fx/FXTypes.js"
-
 import { beginEncounterClear } from "./encounterSystem.js"
-
-import {
-    recordWaveAsteroidKill,
-} from "../waves/waveScheduler.js"
-
-import {
-    awardAsteroidKill,
-    awardBossKill,
-} from "../combat/combatScoring.js"
-
-import {
-    Position,
-    Asteroid,
-    Health,
-    Invulnerability,
-} from "../constants/components.js"
-
+import { recordWaveAsteroidKill, finishScheduledWave } from "../waves/waveScheduler.js"
+import { awardAsteroidKill, awardBossKill } from "../combat/combatScoring.js"
+import { Position, Asteroid, Health, Invulnerability } from "../constants/components.js"
 import { playerQuery } from "../constants/queries.js"
-
-import {
-    getAsteroidDangerBonus,
-} from "../combat/dangerBonus.js"
+import { getAsteroidDangerBonus } from "../combat/dangerBonus.js"
 
 // ============================================================
 // ENCOUNTER COMPLETION
@@ -52,14 +25,18 @@ export function checkEncounterComplete() {
     startState.asteroidsRemaining = remaining
 
     if (
-        startState.encounterPhase !== "active" ||
-        remaining > 0 ||
-        bossQuery().length > 0
+        startState.encounterPhase !== "active" || remaining > 0 || bossQuery().length > 0
     ) {
         return false
     }
 
-    return beginEncounterClear()
+    if (!beginEncounterClear()) {
+        return false
+    }
+
+    finishScheduledWave()
+
+    return true
 }
 
 // ============================================================
@@ -74,8 +51,7 @@ function calculateKillDangerBonus(id, x, y) {
     const pid = players[0]
 
     if (
-        Health.current[pid] <= 0 ||
-        Invulnerability.remaining[pid] > 0
+        Health.current[pid] <= 0 || Invulnerability.remaining[pid] > 0
     ) {
         return 0
     }
@@ -92,11 +68,7 @@ function calculateKillDangerBonus(id, x, y) {
 export function killAsteroid(id, x, y) {
     // Calculate before destruction because the asteroid
     // pool may immediately reuse or clear component data.
-    const dangerBonus =
-        Asteroid.active[id] === 1
-            ? calculateKillDangerBonus(id, x, y)
-            : 0
-
+    const dangerBonus = Asteroid.active[id] === 1 ? calculateKillDangerBonus(id, x, y) : 0
     const destroyed = destroyAsteroid(id, x, y)
 
     if (!destroyed) return false

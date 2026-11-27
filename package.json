@@ -3,12 +3,15 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "scripts": {
+"scripts": {
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
-  },
+    "preview": "vite preview",
+    "test": "node --test",
+    "test:watch": "node --test --watch",
+    "check": "npm run test && npm run lint && npm run build"
+},
   "dependencies": {
     "@hcaptcha/react-hcaptcha": "^2.0.2",
     "@react-three/drei": "^10.7.7",

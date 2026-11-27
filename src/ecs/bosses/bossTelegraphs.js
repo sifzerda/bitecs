@@ -1,57 +1,34 @@
 // src/ecs/bosses/bossTelegraphs.js
 
-import {
-  Position,
-  Velocity,
-  Rotation,
-} from "../constants/components.js"
+import { Position, Velocity, Rotation } from "../constants/components.js"
+import { getBossEmissionConfig, getEmissionPoint } from "../constants/emission.js"
 
-import {
-  getBossEmissionConfig,
-  getEmissionPoint,
-} from "../constants/emission.js"
-
-const clamp = (v, min, max) =>
-  Math.max(min, Math.min(max, v))
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+const TAU = Math.PI * 2
 
 function angleDifference(a, b) {
-  return Math.atan2(
-    Math.sin(a - b),
-    Math.cos(a - b)
-  )
+  let angle = (a - b) % TAU
+
+  if (angle > Math.PI) angle -= TAU
+  else if (angle < -Math.PI) angle += TAU
+
+  return angle
 }
 
 export function rotateToward(a, b, maxStep) {
-  return a + clamp(
-    angleDifference(b, a),
-    -maxStep,
-    maxStep
-  )
+  return a + clamp(angleDifference(b, a), -maxStep, maxStep)
 }
 
 export function aimAtPlayer(id, playerId, lead = 0) {
-  const x =
-    Position.x[playerId] +
-    Velocity.x[playerId] * lead -
-    Position.x[id]
-
-  const y =
-    Position.y[playerId] +
-    Velocity.y[playerId] * lead -
-    Position.y[id]
+  const x = Position.x[playerId] + Velocity.x[playerId] * lead - Position.x[id]
+  const y = Position.y[playerId] + Velocity.y[playerId] * lead - Position.y[id]
 
   return -Math.atan2(x, y)
 }
 
 export function getBossEmission(id, category, angle) {
   const cfg = getBossEmissionConfig(id, category)
-
-  const point = getEmissionPoint(
-    Position.x[id],
-    Position.y[id],
-    angle,
-    cfg
-  )
+  const point = getEmissionPoint(Position.x[id], Position.y[id], angle, cfg)
 
   return {
     x: point.x,
@@ -64,23 +41,10 @@ export function lockBossAim(state, id) {
   state.lockedAngle = Rotation[id]
 }
 
-export function updateBossTelegraph(
-  state,
-  id,
-  weapon
-) {
+export function updateBossTelegraph(state, id, weapon) {
   const angle = Rotation[id]
-
-  const category =
-    weapon.category === "bullet"
-      ? "projectile"
-      : weapon.category
-
-  const emission = getBossEmission(
-    id,
-    category,
-    angle
-  )
+  const category = weapon.category === "bullet" ? "projectile" : weapon.category
+  const emission = getBossEmission(id, category, angle)
 
   state.originX = emission.x
   state.originY = emission.y
@@ -88,26 +52,13 @@ export function updateBossTelegraph(
   state.dirX = Math.sin(-angle)
   state.dirY = Math.cos(-angle)
 
-  state.range =
-    weapon.range ??
-    (weapon.speed ?? 10) *
-      (weapon.lifetime ?? 1)
-
+  state.range = weapon.range ?? (weapon.speed ?? 10) * (weapon.lifetime ?? 1)
   state.gap = emission.gap
-
-  state.coneAngle =
-    (weapon.coneAngle ??
-      weapon.spreadAngle ??
-      0) +
-    (state.pattern?.sweep ?? 0)
-
+  state.coneAngle = (weapon.coneAngle ?? weapon.spreadAngle ?? 0) + (state.pattern?.sweep ?? 0)
   state.warning = state.phase === "warning"
 }
 
-export function rayCircle(
-  x, y, dx, dy,
-  cx, cy, radius, maxLength
-) {
+export function rayCircle(x, y, dx, dy, cx, cy, radius, maxLength) {
   const rx = cx - x
   const ry = cy - y
   const d2 = rx * rx + ry * ry
@@ -118,31 +69,18 @@ export function rayCircle(
 
   if (projection < 0) return Infinity
 
-  const perpendicularSq = Math.max(
-    0,
-    d2 - projection * projection
-  )
+  const perpendicularSq = Math.max(0, d2 - projection * projection)
 
   if (perpendicularSq > radius * radius) {
     return Infinity
   }
 
-  const t = Math.max(
-    0,
-    projection -
-      Math.sqrt(
-        radius * radius - perpendicularSq
-      )
-  )
+  const t = Math.max(0, projection - Math.sqrt(radius * radius - perpendicularSq))
 
   return t <= maxLength ? t : Infinity
 }
 
-export function coneHits(
-  x, y, dx, dy,
-  angle, range,
-  cx, cy, radius
-) {
+export function coneHits(x, y, dx, dy, angle, range, cx, cy, radius) {
   const rx = cx - x
   const ry = cy - y
   const distance = Math.hypot(rx, ry)
@@ -155,18 +93,10 @@ export function coneHits(
     return true
   }
 
-  const extraAngle = Math.asin(
-    Math.min(1, radius / distance)
-  )
+  const extraAngle = Math.asin(Math.min(1, radius / distance))
 
   return (
-    (rx * dx + ry * dy) / distance >=
-    Math.cos(
-      Math.min(
-        Math.PI,
-        angle / 2 + extraAngle
-      )
-    )
+    (rx * dx + ry * dy) / distance >= Math.cos(Math.min(Math.PI, angle / 2 + extraAngle))
   )
 }
 

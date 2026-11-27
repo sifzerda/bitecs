@@ -196,25 +196,19 @@ export function spawnAsteroid(x, y, options = {}) {
     Asteroid.scale[id] = scale
     Asteroid.radius[id] = BASE_RADIUS * scale
 
-    Asteroid.behaviourTimer[id] =
-        randomRange(0.5, 1.5)
+    Asteroid.behaviourTimer[id] = randomRange(0.5, 1.5)
+    Asteroid.targetAngle[id] = Math.atan2(vy, vx)
+    Asteroid.behaviourPhase[id] = 0
 
     Asteroid.turnRate[id] = config.turnRate
     Asteroid.acceleration[id] = config.acceleration
 
-    Asteroid.maxSpeed[id] = Math.max(
-        velocityMagnitude,
-        config.speed[1]
-    )
+    Asteroid.maxSpeed[id] = Math.max(velocityMagnitude, config.speed[1])
 
-    Asteroid.visualRotation[id] =
-        randomRange(0, TAU)
+    Asteroid.visualRotation[id] = randomRange(0, TAU)
+    Asteroid.spinSpeed[id] = randomRange(-0.8, 0.8)
 
-    Asteroid.spinSpeed[id] =
-        randomRange(-0.8, 0.8)
-
-    Asteroid.generation[id] =
-        options.generation ?? 0
+    Asteroid.generation[id] = options.generation ?? 0
 
     // --------------------------------------------------------
     // OPTIONAL DIFFICULTY

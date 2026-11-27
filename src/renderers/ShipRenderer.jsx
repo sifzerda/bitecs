@@ -1,68 +1,60 @@
 // src/renderers/ShipRenderer.jsx
 
-import { useRef, useState, useEffect, useMemo } from 'react'
-import { useTexture } from '@react-three/drei'
-import { useFrame } from '@react-three/fiber'
-import * as THREE from 'three'
-import { world } from '../ecs/constants/world.js'
-import { playerQuery, bossQuery } from '../ecs/constants/queries.js'
-import { Position, Rotation, BossType, Invulnerability } from '../ecs/constants/components.js'
-import { BOSSES } from '../ecs/constants/bosses.js'
-import { RENDER_ORDER } from './WeaponMount.jsx'
+import { useRef, useState, useEffect } from "react"
+import { useTexture } from "@react-three/drei"
+import { useFrame } from "@react-three/fiber"
+import * as THREE from "three"
+import { world } from "../ecs/constants/world.js"
+import { playerQuery, bossQuery } from "../ecs/constants/queries.js"
+import { Position, Rotation, BossType, Invulnerability } from "../ecs/constants/components.js"
+import { BOSSES } from "../ecs/constants/bosses.js"
+import { RENDER_ORDER } from "./WeaponMount.jsx"
 
-/* ============================================================
-   ASSETS
-   ============================================================ */
+const SHIP_SCALE = 1 / (35 * 8)
+const PLAYER_TEXTURE = "/ships_webP/00_player.webp"
 
-const PLAYER_SVG = '/ship_svgs/00_player.svg'
-
-const BOSS_SVG_BY_KEY = {
-    shotgun: '/ship_svgs/01_shotgunboss.svg',
-    machinegun: '/ship_svgs/02_machinegunboss.svg',
-    cryogun: '/ship_svgs/03_cryogunboss.svg',
-    grenadegun: '/ship_svgs/04_grenadelauncherboss.svg',
-    acidthrowergun: '/ship_svgs/05_acidthrowerboss.svg',
-    missilegun: '/ship_svgs/06_missilelauncherboss.svg',
-    flamethrowergun: '/ship_svgs/07_flamethrowerboss.svg',
-    lasergun: '/ship_svgs/08_lasergunboss.svg',
-    plasmagun: '/ship_svgs/09_plasmagunboss.svg',
+const BOSS_TEXTURES = {
+    shotgun: "01_shotgunboss",
+    machinegun: "02_machinegunboss",
+    cryogun: "03_cryogunboss",
+    grenadegun: "04_grenadelauncherboss",
+    acidthrowergun: "05_acidthrowerboss",
+    missilegun: "06_missilelauncherboss",
+    flamethrowergun: "07_flamethrowerboss",
+    lasergun: "08_lasergunboss",
+    plasmagun: "09_plasmagunboss",
 }
 
-const FALLBACK_BOSS_SVG = BOSS_SVG_BY_KEY.shotgun
+function getBossTexture(type) {
+    const config = BOSSES[type]
 
-/* ============================================================
-   SIZE
-   ============================================================ */
+    if (config?.isShip === false) return null
 
-// Every ship is sized the same way: the SVG file's own width/height are the
-// ship's size in game pixels x TEXTURE_SCALE. 
-const PX_TO_WORLD = 1 / 35
-const TEXTURE_SCALE = 8 
+    const name = BOSS_TEXTURES[config?.key] ?? BOSS_TEXTURES.shotgun
 
-/* ============================================================
-   SHARED SVG ELEMENT
-   ============================================================ */
+    return `/ships_webP/${name}.webp`
+}
 
 function ShipImage({ src }) {
     const texture = useTexture(src)
 
     useEffect(() => {
         if (texture.__configured) return
+
         texture.colorSpace = THREE.SRGBColorSpace
-        texture.anisotropy = 8
+        texture.anisotropy = 4
         texture.needsUpdate = true
         texture.__configured = true
     }, [texture])
 
-    const img = texture.image
-    const pxW = img?.naturalWidth || img?.width || 80 * TEXTURE_SCALE
-    const pxH = img?.naturalHeight || img?.height || 80 * TEXTURE_SCALE
-    const planeW = (pxW / TEXTURE_SCALE) * PX_TO_WORLD
-    const planeH = (pxH / TEXTURE_SCALE) * PX_TO_WORLD
+    const image = texture.image
+    const width = (image.naturalWidth || image.width || 640) * SHIP_SCALE
+    const height = (image.naturalHeight || image.height || 640) * SHIP_SCALE
 
     return (
         <mesh renderOrder={RENDER_ORDER.ship}>
-            <planeGeometry args={[planeW, planeH]} />
+            <planeGeometry args={[width, height]} />
+
             <meshBasicMaterial
                 map={texture}
                 transparent
@@ -74,203 +66,81 @@ function ShipImage({ src }) {
     )
 }
 
-/* ============================================================
-   PLAYER
-   ============================================================ */
+function updateTransform(group, id, z) {
+    if (
+        Position.x[id] === undefined ||
+        Position.y[id] === undefined
+    ) {
+        group.visible = false
+        return false
+    }
+
+    group.position.set(Position.x[id], Position.y[id], z)
+    group.rotation.z = Rotation.angle[id] ?? 0
+
+    return true
+}
 
 export function PlayerRenderer() {
-    const groupRef = useRef(null)
+    const ref = useRef(null)
 
-    const [hasPlayer, setHasPlayer] = useState(false)
-    const hasPlayerRef = useRef(false)
-
-    useFrame((state) => {
-        const group = groupRef.current
-
+    useFrame(({ clock }) => {
+        const group = ref.current
         if (!group) return
 
-        const players = playerQuery(world)
+        const id = playerQuery(world)[0]
 
-        if (!players.length) {
-            group.visible = false
-
-            if (hasPlayerRef.current) {
-                hasPlayerRef.current = false
-                setHasPlayer(false)
-            }
-
-            return
-        }
-
-        const eid = players[0]
-
-        const x = Position.x?.[eid]
-        const y = Position.y?.[eid]
-
-        if (x === undefined || y === undefined) {
+        if (id === undefined) {
             group.visible = false
             return
         }
 
-        // ----------------------------------------------------
-        // Position
-        // ----------------------------------------------------
-        group.position.set(x, y, 0)
-        // ----------------------------------------------------
-        // Rotation
-        // ----------------------------------------------------
-        const angle = Rotation.angle?.[eid] ?? Rotation?.[eid] ?? 0
-        group.rotation.z = angle
-        // ----------------------------------------------------
-        // Invulnerability flashing
-        //
-        // PLAYER ONLY
-        // ----------------------------------------------------
-        const invulnerable = (Invulnerability?.remaining?.[eid] ?? 0) > 0
+        if (!updateTransform(group, id, 0)) return
 
-        if (invulnerable) {
-            // ~10 flashes per second
-            group.visible = Math.floor(state.clock.elapsedTime * 10) % 2 === 0
-        } else {
-            group.visible = true
-        }
-
-        // ----------------------------------------------------
-        // Player exists
-        // ----------------------------------------------------
-
-        if (!hasPlayerRef.current) {
-            hasPlayerRef.current = true
-            setHasPlayer(true)
-        }
+        group.visible = Invulnerability.remaining[id] <= 0 || Math.floor(clock.elapsedTime * 10) % 2 === 0
     })
 
     return (
-        <group ref={groupRef}>
-            {hasPlayer && (
-                <>
-                    <ShipImage src={PLAYER_SVG} />
-
-                </>
-            )}
+        <group ref={ref} visible={false}>
+            <ShipImage src={PLAYER_TEXTURE} />
         </group>
     )
 }
 
-/* ============================================================
-   BOSS TYPE
-   ============================================================ */
-
-function getBossTypeIndex(eid) {
-
-    if (BossType?.typeIndex?.[eid] !== undefined) {
-        return BossType.typeIndex[eid]
-    }
-    if (BossType?.[eid] !== undefined) {
-        return BossType[eid]
-    }
-    return 0
-}
-
-function getBossCfg(eid) {
-    const typeIndex = getBossTypeIndex(eid)
-    return BOSSES[typeIndex] ?? null
-}
-
-function getBossSvgSrc(bossCfg) {
-    if (!bossCfg) return FALLBACK_BOSS_SVG
-    return BOSS_SVG_BY_KEY[bossCfg.key] ?? FALLBACK_BOSS_SVG
-}
-
-/* ============================================================
-   BOSS RENDERER
-   ============================================================ */
-
 export function BossRenderer() {
-    const groupRef = useRef(null)
+    const ref = useRef(null)
+    const currentTexture = useRef(null)
 
-    const [hasBoss, setHasBoss] = useState(false)
-    const hasBossRef = useRef(false)
-
-    const [svgSrc, setSvgSrc] = useState(FALLBACK_BOSS_SVG)
-    const [bossCfg, setBossCfg] = useState(null)
-    const lastEidRef = useRef(null)
-    const lastTypeRef = useRef(null)
+    const [texture, setTexture] = useState(null)
 
     useFrame(() => {
-        const group = groupRef.current
+        const group = ref.current
         if (!group) return
-        const bosses = bossQuery(world)
-        const eid = bosses[0]
 
-        /* ----------------------------------------------------
-        No boss
-        ---------------------------------------------------- */
+        const id = bossQuery(world)[0]
 
-        if (eid === undefined) {
-            group.visible = false
-            lastEidRef.current = null
-            lastTypeRef.current = null
-
-            if (hasBossRef.current) {
-                hasBossRef.current = false
-                setHasBoss(false)
-            }
-            return
-        }
-
-        /* ----------------------------------------------------
-        Position
-        ---------------------------------------------------- */
-
-        const x = Position.x?.[eid]
-        const y = Position.y?.[eid]
-
-        if (x === undefined || y === undefined) {
+        if (id === undefined) {
             group.visible = false
             return
         }
 
-        group.visible = true
-        group.position.set(x, y, 0.15)
-        /* ----------------------------------------------------
-        Rotation
-        ---------------------------------------------------- */
-        const angle = Rotation.angle?.[eid] ?? Rotation?.[eid] ?? 0
-        group.rotation.z = angle
-        /* ----------------------------------------------------
-        Boss Type
-        ---------------------------------------------------- */
+        if (!updateTransform(group, id, 0.15)) return
 
-        const typeIndex = getBossTypeIndex(eid)
+        const nextTexture = getBossTexture(
+            BossType.typeIndex[id]
+        )
 
-        if (lastEidRef.current !== eid || lastTypeRef.current !== typeIndex) {
-            lastEidRef.current = eid
-            lastTypeRef.current = typeIndex
-            const cfg = getBossCfg(eid)
-            setBossCfg(cfg)
-            setSvgSrc(getBossSvgSrc(cfg))
+        if (currentTexture.current !== nextTexture) {
+            currentTexture.current = nextTexture
+            setTexture(nextTexture)
         }
 
-        if (!hasBossRef.current) {
-            hasBossRef.current = true
-            setHasBoss(true)
-        }
+        group.visible = nextTexture !== null
     })
 
-    // The octopus (and any future non-ship boss) has no hull/cockpit/
-    // propellers to draw here — its entire visual comes from
-    // OctopusRenderer.jsx, which tracks this same entity's Position
-    // independently. Ship-only visuals stay behind this guard.
-    const isShipBoss = bossCfg?.isShip !== false
-
     return (
-        <group ref={groupRef} visible={false}>
-            {hasBoss && isShipBoss && (
-                <>
-                    <ShipImage src={svgSrc} />
-                </>
-            )}
+        <group ref={ref} visible={false}>
+            {texture && <ShipImage src={texture} />}
         </group>
     )
 }

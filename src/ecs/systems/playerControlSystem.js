@@ -18,9 +18,7 @@ import {
 } from "./input.js"
 
 import { startState } from "../../state/startState.js"
-import { getWeapon } from "../weapons/config/weapons.js"
-import { getAction } from "../weapons/config/weaponActions.js"
-
+import { getPlayerWeapon } from "../weapons/config/weapons.js"
 import { emitEffect } from "../../fx/effects.js"
 import { EFFECT } from "../../fx/FXTypes.js"
 
@@ -496,13 +494,9 @@ function updateDeflect(pid, dt) {
 // ============================================================
 
 function updateShooting(pid, shootState, dt) {
-    const weapon = getWeapon(
-        startState.currentWeapon
-    )
+    const weapon = getPlayerWeapon(startState.currentWeapon)
 
     if (!weapon) return
-
-    const action = getAction(weapon)
 
     if (
         shootState.playerId !== pid ||
@@ -513,22 +507,16 @@ function updateShooting(pid, shootState, dt) {
         shootState.timer = 0
     }
 
-    if (action.continuous) {
+    if (weapon.category !== "bullet") {
         // Beam and thrower systems read held input.fire directly.
         shootState.timer = 0
         return
     }
 
-    shootState.timer = Math.max(
-        -dt,
-        (shootState.timer ?? 0) - dt
-    )
+    shootState.timer = Math.max(-dt, (shootState.timer ?? 0) - dt)
 
     if (!input.fire) {
-        shootState.timer = Math.max(
-            0,
-            shootState.timer
-        )
+        shootState.timer = Math.max(0, shootState.timer)
         return
     }
 
@@ -548,9 +536,7 @@ function updateShooting(pid, shootState, dt) {
     if (result.ids.length > 0) {
         const angle = rot + Math.PI / 2
 
-        const size =
-            0.8 +
-            (weapon.hitRadius ?? 0.5) * 0.6
+        const size = 0.8 + (weapon.hitRadius ?? 0.5) * 0.6
 
         for (const origin of result.origins) {
             emitEffect(EFFECT.FLASH, {
@@ -563,10 +549,7 @@ function updateShooting(pid, shootState, dt) {
         }
     }
 
-    shootState.timer += Math.max(
-        dt,
-        weapon.fireRate ?? 0.15
-    )
+    shootState.timer += Math.max(dt, weapon.fireRate ?? 0.15)
 }
 
 // ============================================================
@@ -576,10 +559,7 @@ function updateShooting(pid, shootState, dt) {
 export default function playerControlSystem(
     shootState
 ) {
-    const dt = Math.min(
-        Math.max(world.time.delta, 0),
-        0.05
-    )
+    const dt = Math.min(Math.max(world.time.delta, 0), 0.05)
 
     if (dt === 0) return
 
@@ -592,8 +572,7 @@ export default function playerControlSystem(
 
     syncPlayerMotion(pid)
 
-    const mouseMode =
-        isMouseControlEnabled()
+    const mouseMode = isMouseControlEnabled()
 
     updateRotation(pid, dt, mouseMode)
     updateFlight(pid, dt, mouseMode)

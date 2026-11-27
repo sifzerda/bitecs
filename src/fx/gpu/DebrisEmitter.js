@@ -1,6 +1,7 @@
 // src/fx/gpu/DebrisEmitter.js
 
 import { createTypedEffectPool } from "../effectPool.js"
+import { getGraphics } from "../../ecs/systems/settings.js"
 
 const MAX_DEBRIS = 256
 const TAU = Math.PI * 2
@@ -181,10 +182,7 @@ export function emitDebrisBurst({
     const burstSize = Math.max(0, safeNumber(size, 1))
     const burstSpeed = Math.max(0, safeNumber(speed, 8))
     const burstLife = Math.max(0.001, safeNumber(maxLife, 1.4))
-    const burstCount = Math.max(
-        0,
-        Math.floor(safeNumber(count))
-    )
+    const burstCount = Math.ceil(Math.max(0, Math.floor(safeNumber(count))) * getGraphics().particles)
 
     const maxScale = kindValue === 0
         ? MAX_ROCK_SCALE

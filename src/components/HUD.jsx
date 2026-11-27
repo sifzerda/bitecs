@@ -3,11 +3,14 @@
 import { useEffect, useState } from "react"
 import { startState } from "../state/startState.js"
 import { skipWave } from "../ecs/waves/waveSystem.js"
-import { useGameStore, formatLevelLabel, isBossLevel } from "../../store/gameStore.js"
+import { useGameStore, formatLevelLabel, isBossLevel, GAME_MODE, } from "../../store/gameStore.js"
 
 export function HUD({ onPause, paused }) {
   const level = useGameStore((s) => s.level)
+  const mode = useGameStore(s => s.mode)
+  const survivalRound = useGameStore(s => s.survivalRound)
 
+  const survival = mode === GAME_MODE.SURVIVAL
   const [hud, setHud] = useState({
     score: startState.score,
     health: startState.health,
@@ -52,7 +55,9 @@ export function HUD({ onPause, paused }) {
     <div className="w-full h-12 flex items-center justify-between px-4 gap-3 bg-[#0a0a14] border-b border-green-400/30 font-mono text-green-400">
       {/* GAME TITLE */}
 
-      <span className="text-sm tracking-widest uppercase">Asteroids</span>
+      <span className="text-sm uppercase tracking-widest">
+        {survival ? "Survival" : "Asteroids"}
+      </span>
 
       {/* LIVES */}
 
@@ -76,10 +81,22 @@ export function HUD({ onPause, paused }) {
 
       {/* LEVEL */}
 
-      <div className="flex flex-col leading-none text-right">
-        <span className={boss ? "text-yellow-300" : "text-cyan-300"}>{formatLevelLabel(level)}</span>
-        {!boss && (<span className="text-[10px] text-cyan-300">ASTEROIDS {hud.asteroidsRemaining}</span>)}
-        {boss && (<span className="text-[10px] text-yellow-400/80">BOSS</span>)}
+      <div className="flex flex-col text-right leading-none">
+        <span className={
+          boss
+            ? "text-yellow-300"
+            : "text-cyan-300"
+        }>
+          {survival
+            ? `ROUND ${survivalRound}`
+            : formatLevelLabel(level)}
+        </span>
+
+        <span className="text-[10px]">
+          {boss
+            ? "BOSS ENCOUNTER"
+            : `ASTEROIDS ${hud.asteroidsRemaining}`}
+        </span>
       </div>
 
       {/* ------------------------DEVELOPMENT ONLY ---------------------------*/}
@@ -95,7 +112,7 @@ export function HUD({ onPause, paused }) {
 
       {import.meta.env.DEV && (<button onClick={() => useGameStore.getState().startLevel(44)}>Test final boss</button>)}
 
-            {/* -----------------------------------------------END DEVELOPMENT ONLY */}
+      {/* -----------------------------------------------END DEVELOPMENT ONLY */}
 
       {/* PAUSE */}
 

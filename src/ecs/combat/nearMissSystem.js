@@ -46,11 +46,13 @@ export function invalidateNearMiss(id) {
     }
 }
 
-function relativeSpeed(pid, aid) {
+const MIN_RELATIVE_SPEED_SQ = NEAR_MISS.MIN_RELATIVE_SPEED ** 2
+
+function relativeSpeedSq(pid, aid) {
     const vx = Velocity.x[pid] - Velocity.x[aid]
     const vy = Velocity.y[pid] - Velocity.y[aid]
 
-    return Math.hypot(vx, vy)
+    return vx * vx + vy * vy
 }
 
 function awardNearMiss() {
@@ -117,28 +119,21 @@ export function nearMissSystem(dt) {
         const dx = px - Position.x[aid]
         const dy = py - Position.y[aid]
 
-        const distance = Math.hypot(dx, dy)
+        const distSq = dx * dx + dy * dy
 
-        const collisionDistance =
-            NEAR_MISS.PLAYER_RADIUS + Asteroid.radius[aid]
+        const collisionDistance = NEAR_MISS.PLAYER_RADIUS + Asteroid.radius[aid]
 
-        const clearance = distance - collisionDistance
-
-        // Any actual overlap disqualifies this asteroid.
-        if (clearance <= 0) {
+        if (distSq <= collisionDistance * collisionDistance) {
             state.invalid = true
             continue
         }
 
-        const inNearMissBand =
-            clearance <= NEAR_MISS.DISTANCE
+        const nearDistance = collisionDistance + NEAR_MISS.DISTANCE
+        const inNearMissBand = distSq <= nearDistance * nearDistance
 
         if (inNearMissBand) {
             if (!state.inside) {
-                if (
-                    relativeSpeed(pid, aid) <
-                    NEAR_MISS.MIN_RELATIVE_SPEED
-                ) {
+                if (relativeSpeedSq(pid, aid) < MIN_RELATIVE_SPEED_SQ) {
                     continue
                 }
 

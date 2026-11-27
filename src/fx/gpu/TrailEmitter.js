@@ -29,7 +29,11 @@ export function spawnTrailPuff({
     p.life[id] = p.maxLife[id] = Math.max(0.001, maxLife)
     p.alpha[id] = 1
     p.spin[id] = Math.random() * Math.PI * 2
-    p.color.set([r, g, b], id * 3)
+    const j = id * 3
+
+    p.color[j] = r
+    p.color[j + 1] = g
+    p.color[j + 2] = b
 }
 
 export function updateTrailEmitter(dt) {

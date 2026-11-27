@@ -2,10 +2,7 @@
 
 import { world } from "../constants/world.js"
 import { bossQuery, playerQuery } from "../constants/queries.js"
-import {
-    Position, Velocity, Lifetime, Invulnerability, Asteroid,
-    Bullet, BossType, BULLET_OWNER,
-} from "../constants/components.js"
+import { Position, Velocity, Lifetime, Invulnerability, Asteroid, Bullet, BossType, BULLET_OWNER } from "../constants/components.js"
 import { BOSSES } from "../constants/bosses.js"
 import { forEachAsteroidNear } from "../constants/spatialGrid.js"
 import { useGameStore, SCREEN } from "../../../store/gameStore.js"
@@ -14,7 +11,7 @@ import { killAsteroid, killBoss } from "../systems/entityDeath.js"
 import { explodeAt } from "../weapons/weaponSystems/weaponEffects.js"
 import { releaseBulletEntity, activeBullets } from "../pools/bulletPool.js"
 import { activeAsteroids } from "../pools/asteroidPool.js"
-import { getWeapon } from "../weapons/config/weapons.js"
+import { getWeapon, getPlayerWeapon } from "../weapons/config/weapons.js"
 import { resolveHit } from "../weapons/weaponSystems/hitTraits.js"
 import { damagePlayer } from "../systems/playerDamage.js"
 
@@ -26,8 +23,7 @@ const DEFLECT_FLASH_DURATION = 0.15
 
 function encounterActive() {
     const state = useGameStore.getState()
-    return state.screen === SCREEN.PLAY &&
-        !state.paused && startState.encounterPhase === "active"
+    return state.screen === SCREEN.PLAY && !state.paused && startState.encounterPhase === "active"
 }
 
 function overlaps(a, b, radius) {
@@ -139,7 +135,13 @@ export function combatSystem() {
         if (!encounterActive()) return
 
         const bid = activeBullets[i]
-        const weapon = getWeapon(Bullet.type[bid])
+        const playerOwned =
+            Bullet.owner[bid] === BULLET_OWNER.PLAYER &&
+            !Bullet.deflected[bid]
+
+        const weapon = playerOwned
+            ? getPlayerWeapon(Bullet.type[bid])
+            : getWeapon(Bullet.type[bid])
         if (!weapon) {
             releaseBulletEntity(bid)
             continue

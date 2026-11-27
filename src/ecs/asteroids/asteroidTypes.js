@@ -1,4 +1,4 @@
-// src/ecs/constants/asteroidTypes.js
+// src/ecs/asteroids/asteroidTypes.js
 
 export const ASTEROID_TYPE = Object.freeze({
     NORMAL: 0,
@@ -35,7 +35,7 @@ export const ASTEROID_TYPES = Object.freeze({
         scale: [0.55, 0.9],
         speed: [2.8, 4.2],
         healthMultiplier: 0.7,
-        acceleration: 0,
+        acceleration: 3.2,
         turnRate: 0,
         color: "#d5b88b",
     },
@@ -46,7 +46,7 @@ export const ASTEROID_TYPES = Object.freeze({
         speed: [1.6, 2.8],
         healthMultiplier: 0.85,
         acceleration: 2.0,
-        turnRate: 1.5,
+        turnRate: 2.1,
         color: "#a57bd1",
     },
 
@@ -65,8 +65,8 @@ export const ASTEROID_TYPES = Object.freeze({
         scale: [0.85, 1.2],
         speed: [1.3, 2.1],
         healthMultiplier: 1.1,
-        acceleration: 1.4,
-        turnRate: 1.2,
+        acceleration: 2.2,
+        turnRate: 1.65,
         color: "#d45b65",
     },
 })

@@ -25,8 +25,13 @@ export function emitFlash({ x, y, angle = 0, size = 1, maxLife = 0.08, color = "
     p.g[id] = colorValue.g;
     p.b[id] = colorValue.b
     p.life[id] = p.maxLife[id] = Math.max(0.001, maxLife)
-    p.instancePosition.set([x, y, 0.3], j);
-    p.instanceColor.set([colorValue.r, colorValue.g, colorValue.b], j)
+    p.instancePosition[j] = x
+    p.instancePosition[j + 1] = y
+    p.instancePosition[j + 2] = 0.3
+
+    p.instanceColor[j] = colorValue.r
+    p.instanceColor[j + 1] = colorValue.g
+    p.instanceColor[j + 2] = colorValue.b
     p.instanceScale[id] = size;
     p.instanceRotation[id] = angle
 }

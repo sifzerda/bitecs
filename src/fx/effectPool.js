@@ -55,8 +55,6 @@ export function createTypedEffectPool(capacity, scalarFields = [], vec3Fields = 
         p.activeIndex[id] = -1
         p.alive[id] = 0
         p.freeList[p.freeCount++] = id
-        reset(id)
-
         p.dirty = true
     }
     p.clear = () => {
@@ -67,7 +65,7 @@ export function createTypedEffectPool(capacity, scalarFields = [], vec3Fields = 
         for (const name of scalars) p[name].fill(0)
         for (const name of vectors) p[name].fill(0)
         for (let id = 0; id < capacity; id++)
-            p.freeList[id] = id
+        p.freeList[id] = id
         p.activeCount = 0;
         p.freeCount = capacity;
         p.dirty = true

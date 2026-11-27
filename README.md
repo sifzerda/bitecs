@@ -165,4 +165,4 @@ Make config screen for emission point, using a dot to show emission points on sh
  - [ ] remove some effects
  - smoke, 
  - possibly add trail renderer to missilerenderer
- - [ ] maybe remove arc gun
+~~ - [ ] maybe remove arc gun~~

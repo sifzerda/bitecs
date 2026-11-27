@@ -5,12 +5,17 @@ import { useFrame } from "@react-three/fiber"
 import * as THREE from "three"
 
 import { world } from "../ecs/constants/world.js"
-import { laserState } from "../ecs/weapons/weaponState/laserState.js"
-import { bossLaserState } from "../ecs/weapons/weaponState/bossLaserState.js"
+import {
+    laserState,
+    bossLaserState,
+} from "../ecs/weapons/weaponState.js"
 import { startState } from "../state/startState.js"
-import { getWeapon } from "../ecs/weapons/config/weapons.js"
 import { bossAIQuery } from "../ecs/constants/queries.js"
 import { BossAI } from "../ecs/constants/components.js"
+import {
+    getWeapon,
+    getPlayerWeapon,
+} from "../ecs/weapons/config/weapons.js"
 
 const VERTEX_SHADER = /* glsl */ `
 attribute vec2 aOrigin;
@@ -176,7 +181,7 @@ export function LaserRenderer({ source = "player" }) {
         let weapon = null
 
         if (source === "player") {
-            weapon = getWeapon(startState.currentWeapon)
+            weapon = getPlayerWeapon(startState.currentWeapon)
         } else {
             const boss = bossAIQuery()[0]
 
@@ -186,9 +191,7 @@ export function LaserRenderer({ source = "player" }) {
         }
 
         if (
-            !weapon ||
-            weapon.category !== "beam" ||
-            weapon.jagged
+            !weapon || weapon.category !== "beam" || weapon.jagged
         ) {
             geometry.instanceCount = 0
             return
@@ -198,11 +201,7 @@ export function LaserRenderer({ source = "player" }) {
         const directions = attributes.direction.array
         const lengths = attributes.length.array
         const widths = attributes.width.array
-
-        const beamCount = Math.min(
-            laser.beamCount,
-            capacity
-        )
+        const beamCount = Math.min(laser.beamCount, capacity)
 
         let count = 0
 
@@ -237,12 +236,8 @@ export function LaserRenderer({ source = "player" }) {
         if (!count) return
 
         material.uniforms.time.value = world.time.elapsed
-        material.uniforms.core.value.set(
-            weapon.color ?? "white"
-        )
-        material.uniforms.glow.value.set(
-            weapon.glowColor ?? "white"
-        )
+        material.uniforms.core.value.set(weapon.color ?? "white")
+        material.uniforms.glow.value.set(weapon.glowColor ?? "white")
         material.uniforms.rainbow.value =
             weapon.rainbow ? 1 : 0
 

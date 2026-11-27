@@ -5,13 +5,18 @@ import { useEffect, useRef } from "react"
 import { useFrame, useThree } from "@react-three/fiber"
 
 import { useGameStore, SCREEN } from "../../store/gameStore.js"
-import { throwerState } from "../ecs/weapons/weaponState/throwerState.js"
-import { bossThrowerState } from "../ecs/weapons/weaponState/bossThrowerState.js"
+import {
+    throwerState,
+    bossThrowerState,
+} from "../ecs/weapons/weaponState.js"
 import { startState } from "../state/startState.js"
-import { getWeapon } from "../ecs/weapons/config/weapons.js"
 import { bossAIQuery } from "../ecs/constants/queries.js"
 import { BossAI } from "../ecs/constants/components.js"
 import { createGPUParticles } from "../fx/gpu/gpuParticleUtils.js"
+import {
+    getWeapon,
+    getPlayerWeapon,
+} from "../ecs/weapons/config/weapons.js"
 
 const SIZE = 64
 
@@ -246,7 +251,7 @@ void main() {
 
 function getThrower(source) {
     if (source === "player") {
-        const weapon = getWeapon(startState.currentWeapon)
+        const weapon = getPlayerWeapon(startState.currentWeapon)
 
         return {
             state: throwerState,

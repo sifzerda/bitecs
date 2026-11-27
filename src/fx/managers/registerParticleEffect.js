@@ -2,24 +2,36 @@
 
 import { registerEffect } from "../effects.js"
 
-// Managers own spawning AND CPU simulation. Renderers only upload buffers.
+export function registerParticleEffect(
+    type,
+    emit,
+    update,
+    pool,
+    afterClear
+) {
+    const pending = []
 
-export function registerParticleEffect(type, emit, update, pool, afterClear) {
+    registerEffect(type, {
+        emit(data) {
+            pending.push(data)
+        },
 
-  const pending = []
+        update(dt) {
+            for (let i = 0; i < pending.length; i++) {
+                emit(pending[i])
+            }
 
-  registerEffect(type, {
+            pending.length = 0
 
-    emit(data) {
-      pending.push(data)
-    },
+            if (dt > 0 && pool.activeCount > 0) {
+                update(dt)
+            }
+        },
 
-    update(dt) {
-      for (let i = 0; i < pending.length; i++) emit(pending[i])
-      pending.length = 0
-      if (dt > 0) update(dt)
-    },
-
-    clear() { pending.length = 0; pool.clear(); afterClear?.() },
-  })
+        clear() {
+            pending.length = 0
+            pool.clear()
+            afterClear?.()
+        },
+    })
 }

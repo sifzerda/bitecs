@@ -14,7 +14,7 @@ import {
     Asteroid,
     BossType,
 } from "../../constants/components.js"
-
+import { getPlayerWeapon } from "../config/weapons.js"
 import {
     getEmissionPoint,
     PLAYER_CONFIG,
@@ -28,7 +28,7 @@ import {
 import { input } from "../../systems/input.js"
 import { startState } from "../../../state/startState.js"
 import { getWeapon } from "../config/weapons.js"
-import { laserState } from "../weaponState/laserState.js"
+import { laserState } from "../weaponState.js"
 
 import {
     killAsteroid,
@@ -299,14 +299,12 @@ function deactivateLaser() {
 export function laserSystem() {
     const dt = world.time.delta
 
-    const weapon = getWeapon(
+    const weapon = getPlayerWeapon(
         startState.currentWeapon
     )
 
     if (
-        !weapon ||
-        weapon.category !== "beam" ||
-        startState.encounterPhase !== "active"
+        !weapon || weapon.category !== "beam" || startState.encounterPhase !== "active"
     ) {
         deactivateLaser()
         return
@@ -327,12 +325,7 @@ export function laserSystem() {
 
     const cfg = PLAYER_CONFIG.emission.beam
 
-    const point = getEmissionPoint(
-        Position.x[pid],
-        Position.y[pid],
-        rotation,
-        cfg
-    )
+    const point = getEmissionPoint(Position.x[pid], Position.y[pid], rotation, cfg)
 
     const centerX = point.x
     const centerY = point.y
@@ -397,7 +390,7 @@ export function laserSystem() {
     for (let i = 0; i < beamCount; i++) {
         const angleOffset = beamCount > 1
             ? -spread * 0.5 +
-              (spread / (beamCount - 1)) * i
+            (spread / (beamCount - 1)) * i
             : 0
 
         const cos = Math.cos(angleOffset)
@@ -448,7 +441,7 @@ export function laserSystem() {
             const ramp = Math.min(
                 1,
                 laserState.lockTime /
-                    weapon.rampTime
+                weapon.rampTime
             )
 
             const maxDamage =
