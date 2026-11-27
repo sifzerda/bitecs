@@ -1,14 +1,8 @@
 // store/gameStore.js
 
 import { create } from "zustand"
+import { startState, resetstartState, resetstartStateForLevel } from "../src/state/startState.js"
 import {
-    startState,
-    resetstartState,
-    resetstartStateForLevel,
-} from "../src/state/startState.js"
-
-import {
-    ZONES,
     TOTAL_LEVELS,
     getProgression,
     isBossLevel,
@@ -16,13 +10,12 @@ import {
     getWave,
     getBossKey,
     formatLevelLabel,
-    getLevelFromZoneWave,
+    SURVIVAL_CONFIG,
+    getSurvivalLevel,
 } from "../src/ecs/constants/progression.js"
-
 import { resetLevelWorld } from "../src/state/resetLevel.js"
 import { resetWaveSystem } from "../src/ecs/waves/waveSystem.js"
 import { resetCompositionAdaptation } from "../src/ecs/difficulty/compositionAdaptation.js"
-
 import {
     WEAPONS,
     MAX_UPGRADE_LEVEL,
@@ -49,13 +42,6 @@ export const SCREEN = Object.freeze({
 export const GAME_MODE = Object.freeze({
     CAMPAIGN: "campaign",
     SURVIVAL: "survival",
-})
-
-const SURVIVAL_CONFIG = Object.freeze({
-    bossInterval: 4,
-    roundsPerTier: 4,
-    maxZones: 11,
-    healBetweenRounds: 20,
 })
 
 export {
@@ -103,25 +89,17 @@ function clearEncounter() {
 }
 
 function resetRunWorld() {
+    clearEncounter()
     resetCompositionAdaptation()
     resetstartState()
-    clearEncounter()
 }
 
-function prepareLevel(resetAdaptation = false) {
-    if (resetAdaptation) {
-        resetCompositionAdaptation()
-    }
-
+function prepareLevel() {
     clearEncounter()
     resetstartStateForLevel()
 }
 
-function createRunState(
-    screen,
-    level = 1,
-    mode = GAME_MODE.CAMPAIGN
-) {
+function createRunState(screen, level = 1, mode = GAME_MODE.CAMPAIGN) {
     return {
         screen,
         level,
@@ -130,40 +108,6 @@ function createRunState(
         paused: false,
         pendingUnlockWeapon: null,
     }
-}
-
-function getSurvivalLevel(round) {
-    const config = SURVIVAL_CONFIG
-
-    const tier = Math.floor(
-        (round - 1) / config.roundsPerTier
-    )
-
-    const availableZones = Math.min(
-        tier + 1,
-        config.maxZones,
-        ZONES.length
-    )
-
-    const minZone = Math.max(1, availableZones - 2)
-
-    const zone =
-        minZone +
-        Math.floor(
-            Math.random() *
-            (availableZones - minZone + 1)
-        )
-
-    const isBoss =
-        round % config.bossInterval === 0
-
-    const wave = isBoss
-        ? "boss"
-        : 1 + Math.floor(
-            Math.random() * ZONES[zone - 1].waves.length
-        )
-
-    return getLevelFromZoneWave(zone, wave)
 }
 
 // ============================================================
@@ -180,7 +124,7 @@ export const useGameStore = create((set, get) => ({
     // ========================================================
 
     startLevel: (level = 1) => {
-        prepareLevel(true)
+        resetRunWorld()
         set(createRunState(SCREEN.PLAY, clampLevel(level)))
     },
 
@@ -190,8 +134,7 @@ export const useGameStore = create((set, get) => ({
     },
 
     playAgain: () => {
-        resetRunWorld()
-        set(createRunState(SCREEN.PLAY))
+        get().startLevel(1)
     },
 
     startSurvival: () => {
@@ -212,51 +155,54 @@ export const useGameStore = create((set, get) => ({
     completeLevel: () => {
         const state = get()
 
-        if (state.screen !== SCREEN.PLAY) return
+        if (
+            state.screen !== SCREEN.PLAY ||
+            state.paused ||
+            startState.encounterPhase !== "completed"
+        ) {
+            return false
+        }
 
-        // Survival: advance automatically.
+        // Survival progression
         if (state.mode === GAME_MODE.SURVIVAL) {
-            const nextRound = state.survivalRound + 1
+            const round = state.survivalRound + 1
 
-            const nextLevel =
-                getSurvivalLevel(nextRound)
-
-            prepareLevel()
-
-            startState.health = Math.min(
+            const health = Math.min(
                 100,
-                startState.health +
+                Math.max(0, startState.health) +
                 SURVIVAL_CONFIG.healBetweenRounds
             )
 
+            prepareLevel()
+
+            startState.health = health
+
             set({
-                level: nextLevel,
-                survivalRound: nextRound,
-                paused: false,
+                level: getSurvivalLevel(round),
+                survivalRound: round,
                 pendingUnlockWeapon: null,
+                paused: false,
             })
 
-            return
+            return true
         }
 
-        // Campaign: retain normal progression.
-        resetLevelWorld()
-
+        // Campaign progression
         const level = state.level
 
         const nextLevel = Math.min(
-            level + 1,
-            TOTAL_LEVELS
+            TOTAL_LEVELS,
+            level + 1
         )
 
         const firstClear =
             !state.rewardedLevels.includes(level)
 
-        const reward = !firstClear
-            ? 0
-            : isBossLevel(level)
-                ? 3
-                : 1
+        const reward = firstClear
+            ? (isBossLevel(level) ? 3 : 1)
+            : 0
+
+        clearEncounter()
 
         set({
             highestLevelReached: Math.max(
@@ -264,8 +210,7 @@ export const useGameStore = create((set, get) => ({
                 nextLevel
             ),
 
-            upgradePoints:
-                state.upgradePoints + reward,
+            upgradePoints: state.upgradePoints + reward,
 
             rewardedLevels: firstClear
                 ? [...state.rewardedLevels, level]
@@ -274,13 +219,18 @@ export const useGameStore = create((set, get) => ({
             paused: true,
             screen: SCREEN.LEVEL_COMPLETE,
         })
+
+        return true
     },
 
     continueLevel: () => {
         const state = get()
 
-        if (state.screen !== SCREEN.LEVEL_COMPLETE) {
-            return
+        if (
+            state.screen !== SCREEN.LEVEL_COMPLETE ||
+            state.mode !== GAME_MODE.CAMPAIGN
+        ) {
+            return false
         }
 
         const nextLevel = state.level + 1
@@ -292,16 +242,21 @@ export const useGameStore = create((set, get) => ({
                 pendingUnlockWeapon: null,
             })
 
-            return
+            return true
         }
 
-        prepareLevel()
+        // The world was already cleared by completeLevel().
+        resetstartStateForLevel()
 
-        set({
-            ...createRunState(SCREEN.PLAY, nextLevel),
+        set(
+            createRunState(
+                SCREEN.PLAY,
+                nextLevel,
+                GAME_MODE.CAMPAIGN
+            )
+        )
 
-            highestLevelReached: Math.max(state.highestLevelReached, nextLevel),
-        })
+        return true
     },
 
     gameOver: () => {
@@ -325,27 +280,19 @@ export const useGameStore = create((set, get) => ({
     // WEAPON PROGRESSION
     // ========================================================
 
-    unlockWeapon: (weaponId) => {
-        if (!validWeapon(weaponId)) {
-            return false
-        }
+    unlockWeapon: weaponId => {
+        const { mode, unlockedWeapons } = get()
 
-        const { unlockedWeapons, mode } = get()
-
-        if (mode === GAME_MODE.SURVIVAL) {
-            return false
-        }
-
-        if (unlockedWeapons.includes(weaponId)) {
+        if (
+            mode === GAME_MODE.SURVIVAL ||
+            !validWeapon(weaponId) ||
+            unlockedWeapons.includes(weaponId)
+        ) {
             return false
         }
 
         set({
-            unlockedWeapons: [
-                ...unlockedWeapons,
-                weaponId,
-            ],
-
+            unlockedWeapons: [...unlockedWeapons, weaponId],
             pendingUnlockWeapon: weaponId,
         })
 

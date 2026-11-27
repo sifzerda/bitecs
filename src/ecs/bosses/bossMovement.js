@@ -106,8 +106,7 @@ const clamp = (value, min, max) =>
     Math.max(min, Math.min(max, value))
 
 export function getBossMovementStrategy(bossKey) {
-    return BOSS_MOVEMENT_BY_TYPE[bossKey] ??
-        BOSS_MOVEMENT.ORBIT
+    return BOSS_MOVEMENT_BY_TYPE[bossKey] ?? BOSS_MOVEMENT.ORBIT
 }
 
 export function steerBoss({

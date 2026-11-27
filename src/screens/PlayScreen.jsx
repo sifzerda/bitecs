@@ -1,6 +1,6 @@
 // src/screens/PlayScreen.jsx
 
-import { Suspense, useRef } from "react"
+import { memo, Suspense, useRef } from "react"
 import { Canvas, useFrame } from "@react-three/fiber"
 import { Environment, Stats } from "@react-three/drei"
 
@@ -223,7 +223,7 @@ function SceneEffects({ graphics, bloomEnabled }) {
     )
 }
 
-function ParticleRenderers() {
+const ParticleRenderers = memo(function ParticleRenderers() {
     return (
         <>
             <ExhaustRenderer slot={0} />
@@ -240,9 +240,9 @@ function ParticleRenderers() {
             <ParticleRenderer />
         </>
     )
-}
+})
 
-function CombatRenderers() {
+const CombatRenderers = memo(function CombatRenderers() {
     return (
         <>
             <PlayerRenderer />
@@ -267,7 +267,7 @@ function CombatRenderers() {
             <ThrowerRenderer source="boss" />
         </>
     )
-}
+})
 
 export function PlayScreen({ paused, onPause }) {
     const settings = useSettings()

@@ -77,3 +77,42 @@ export function formatLevelLabel(level) {
         `ZONE ${p.zone.id} · ${p.isBoss ? "BOSS" : `WAVE ${p.wave}`}`
     )
 }
+
+export const SURVIVAL_CONFIG = Object.freeze({
+    bossInterval: 4,
+    roundsPerTier: 4,
+    maxZones: 11,
+    healBetweenRounds: 20,
+})
+
+export function getSurvivalLevel(round, random = Math.random) {
+    round = Number.isFinite(round)
+        ? Math.max(1, Math.trunc(round))
+        : 1
+
+    const config = SURVIVAL_CONFIG
+
+    const tier = Math.floor(
+        (round - 1) / config.roundsPerTier
+    )
+
+    const maxZone = Math.min(
+        tier + 1,
+        config.maxZones,
+        ZONES.length
+    )
+
+    const minZone = Math.max(1, maxZone - 2)
+
+    const zone = minZone + Math.floor(
+        random() * (maxZone - minZone + 1)
+    )
+
+    const wave = round % config.bossInterval === 0
+        ? "boss"
+        : 1 + Math.floor(
+            random() * ZONES[zone - 1].waves.length
+        )
+
+    return getLevelFromZoneWave(zone, wave)
+}

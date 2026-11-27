@@ -1,6 +1,15 @@
 // src/pages/Home.jsx
 
-import { useEffect, useState, useRef, useCallback } from "react"
+import {
+    memo,
+    useEffect,
+    useState,
+    useRef,
+    useCallback,
+} from "react"
+
+import { useShallow } from "zustand/react/shallow"
+
 import BG from "../components/BG"
 
 import MenuScreen from "../screens/MenuScreen"
@@ -15,63 +24,94 @@ import HighscoresScreen from "../screens/HighscoresScreen"
 import PauseScreen from "../screens/PauseScreen.jsx"
 import GameCompleteScreen from "../screens/GameCompleteScreen.jsx"
 
-import { useGameStore, SCREEN, TOTAL_LEVELS, GAME_MODE } from "../../store/gameStore.js"
+import {
+    useGameStore,
+    SCREEN,
+    TOTAL_LEVELS,
+    GAME_MODE,
+} from "../../store/gameStore.js"
+
 import { spawnPlayer } from "../ecs/spawn.js"
 import { playerQuery } from "../ecs/constants/queries.js"
+import { Health } from "../ecs/constants/components.js"
+
 import { initializeInput } from "../ecs/systems/input.js"
 import { initializeBulletPool } from "../ecs/pools/bulletPool.js"
 import { initializeAsteroidPool } from "../ecs/pools/asteroidPool.js"
 import { resetPlayerMotion } from "../ecs/systems/playerControlSystem.js"
+
 import { startState } from "../state/startState.js"
 import { recordHighscore } from "../state/highscores.js"
-import { Health } from "../ecs/constants/components.js"
 
 import "../fx/index.js"
 
+const Background = memo(BG)
+
+const store = useGameStore.getState
+
+const go = screen => store().setScreen(screen)
+
+const resume = () => store().setPaused(false)
+
+function togglePause() {
+    const state = store()
+
+    if (state.screen === SCREEN.PLAY) {
+        state.togglePause()
+    }
+}
+
+const openLevelSelect = () => go(SCREEN.LEVEL_SELECT)
+const openSettings = () => go(SCREEN.SETTINGS)
+const openHowToPlay = () => go(SCREEN.HOW_TO_PLAY)
+const openHighscores = () => go(SCREEN.HIGHSCORES)
+
+function ScoreError() {
+    return (
+        <p
+            role="alert"
+            className="absolute bottom-5 inset-x-0 text-center text-xs text-red-300"
+        >
+            Score could not be saved in this browser.
+        </p>
+    )
+}
+
 export default function Home() {
-
-    // ========================================================
-    // STORE
-    // ========================================================
-
-    const screen = useGameStore(s => s.screen)
-    const paused = useGameStore(s => s.paused)
-    const level = useGameStore(s => s.level)
-    const mode = useGameStore(s => s.mode)
-    const survivalRound = useGameStore(s => s.survivalRound)
+    const {
+        screen,
+        paused,
+        level,
+        mode,
+        survivalRound,
+    } = useGameStore(useShallow(s => ({
+        screen: s.screen,
+        paused: s.paused,
+        level: s.level,
+        mode: s.mode,
+        survivalRound: s.survivalRound,
+    })))
 
     const [gunsReturn, setGunsReturn] = useState(SCREEN.MENU)
     const [scoreError, setScoreError] = useState(false)
+
     const runId = useRef(null)
-    const previous = useRef(null)
+    const previousScreen = useRef(null)
 
-    const togglePause = useCallback(() => {
-        const s = useGameStore.getState();
-        if (s.screen === SCREEN.PLAY) s.togglePause()
-    }, [])
-
-    // ========================================================
-    // ECS / INPUT INITIALIZATION 
-    // ========================================================
+    // Initialize ECS and input.
 
     useEffect(() => {
-
-        initializeAsteroidPool();
-        initializeBulletPool();
+        initializeAsteroidPool()
+        initializeBulletPool()
 
         return initializeInput(togglePause)
+    }, [])
 
-    }, [togglePause])
-
-    // ========================================================
-    // SPAWN PLAYER
-    // ========================================================
+    // Spawn player and record completed runs.
 
     useEffect(() => {
         if (screen === SCREEN.PLAY) {
-            if (!runId.current) {
-                runId.current = crypto.randomUUID()
-            }
+            runId.current ??= crypto.randomUUID()
 
             if (!playerQuery().length) {
                 const id = spawnPlayer(0, 0)
@@ -88,77 +128,57 @@ export default function Home() {
 
         if (
             screen === SCREEN.GAME_OVER &&
-            previous.current !== SCREEN.GAME_OVER
+            previousScreen.current !== SCREEN.GAME_OVER
         ) {
             setScoreError(!recordHighscore({
                 id: runId.current ?? crypto.randomUUID(),
-
                 score: startState.score,
-
                 level,
-
                 mode,
-
                 round: mode === GAME_MODE.SURVIVAL
                     ? survivalRound
                     : null,
             }))
         }
 
-        previous.current = screen
+        previousScreen.current = screen
 
     }, [screen, level, mode, survivalRound])
 
-    function go(next) {
-        useGameStore.getState().setScreen(next)
-    }
+    // Run management.
 
-    function menu() {
-        useGameStore.getState().returnToMenu()
-        runId.current = null
-    }
-
-    function newRun() {
-        runId.current = crypto.randomUUID();
-        setScoreError(false);
-        const s = useGameStore.getState();
-        s.resetRun();
-        useGameStore.getState().startLevel(1)
-    }
-
-    function newSurvivalRun() {
+    const startRun = useCallback((level = 1, survival = false) => {
         runId.current = crypto.randomUUID()
 
         setScoreError(false)
 
-        useGameStore.getState().startSurvival()
-    }
-
-    function restartRun() {
-        if (mode === GAME_MODE.SURVIVAL) {
-            newSurvivalRun()
+        if (survival) {
+            store().startSurvival()
         } else {
-            newRun()
+            store().startLevel(level)
         }
-    }
+    }, [])
 
-    function selectedLevel(value) {
-        runId.current = crypto.randomUUID();
-        const s = useGameStore.getState();
-        s.resetRun();
-        useGameStore.getState().startLevel(value)
-    }
+    const newRun = useCallback(() => startRun(1), [startRun])
+    const newSurvivalRun = useCallback(() => startRun(1, true), [startRun])
+    const restartRun = useCallback(() => { startRun(1, store().mode === GAME_MODE.SURVIVAL) }, [startRun])
 
-    function guns(from) {
-        setGunsReturn(from); go(SCREEN.GUNS)
-    }
+    const menu = useCallback(() => {
+        store().returnToMenu()
 
-    function continueLevel() {
-        const state = useGameStore.getState()
+        runId.current = null
+        setScoreError(false)
+    }, [])
 
-        if (state.screen !== SCREEN.LEVEL_COMPLETE) {
-            return
-        }
+    const guns = useCallback(from => {
+        setGunsReturn(from)
+        go(SCREEN.GUNS)
+    }, [])
+
+    const continueLevel = useCallback(() => {
+        const state = store()
+
+        if (state.screen !== SCREEN.LEVEL_COMPLETE) return
 
         if (state.level === TOTAL_LEVELS) {
             const saved = recordHighscore({
@@ -168,36 +188,99 @@ export default function Home() {
                 outcome: "completed",
             })
 
-            if (!saved) {
-                setScoreError(true)
-            }
+            if (!saved) setScoreError(true)
         }
 
         state.continueLevel()
+    }, [])
+
+    // Screen selection.
+
+    const screens = {
+        [SCREEN.MENU]: () => (
+            <MenuScreen
+                onPlay={newRun}
+                onSurvival={newSurvivalRun}
+                onLevelSelect={openLevelSelect}
+                onGuns={() => guns(SCREEN.MENU)}
+                onSettings={openSettings}
+                onHowToPlay={openHowToPlay}
+                onHighscores={openHighscores}
+            />
+        ),
+
+        [SCREEN.PLAY]: () => (
+            <>
+                <PlayScreen
+                    paused={paused}
+                    onPause={togglePause}
+                />
+
+                {paused && (
+                    <PauseScreen
+                        onResume={resume}
+                        onMenu={menu}
+                    />
+                )}
+            </>
+        ),
+
+        [SCREEN.LEVEL_SELECT]: () => (
+            <LevelSelectScreen
+                onPlay={startRun}
+                onBack={menu}
+            />
+        ),
+
+        [SCREEN.LEVEL_COMPLETE]: () => (
+            <LevelCompleteScreen
+                onContinue={continueLevel}
+                onGuns={() => guns(SCREEN.LEVEL_COMPLETE)}
+                onMenu={menu}
+            />
+        ),
+
+        [SCREEN.GAME_OVER]: () => (
+            <GameOverScreen
+                onRestart={restartRun}
+                onMenu={menu}
+            />
+        ),
+
+        [SCREEN.GUNS]: () => (
+            <GunsScreen onBack={() => go(gunsReturn)} />
+        ),
+
+        [SCREEN.SETTINGS]: () => (
+            <SettingsScreen onBack={menu} />
+        ),
+
+        [SCREEN.HOW_TO_PLAY]: () => (
+            <HowToPlayScreen onBack={menu} />
+        ),
+
+        [SCREEN.HIGHSCORES]: () => (
+            <HighscoresScreen onBack={menu} />
+        ),
+
+        [SCREEN.GAME_COMPLETE]: () => (
+            <GameCompleteScreen
+                onRestart={newRun}
+                onMenu={menu}
+            />
+        ),
     }
 
-    // ========================================================
-    // RENDER
-    // ========================================================
-
     return (
-
         <div className="relative h-screen w-screen overflow-hidden bg-black">
+            <Background />
 
-            <BG />
+            {screens[screen]?.()}
 
-            {screen === SCREEN.MENU && <MenuScreen onPlay={newRun} onSurvival={newSurvivalRun} onLevelSelect={() => go(SCREEN.LEVEL_SELECT)} onGuns={() => guns(SCREEN.MENU)} onSettings={() => go(SCREEN.SETTINGS)} onHowToPlay={() => go(SCREEN.HOW_TO_PLAY)} onHighscores={() => go(SCREEN.HIGHSCORES)} />}
-            {screen === SCREEN.PLAY && <PlayScreen paused={paused} onPause={togglePause} />}
-            {screen === SCREEN.PLAY && paused && <PauseScreen onResume={() => useGameStore.getState().setPaused(false)} onMenu={menu} />}
-            {screen === SCREEN.LEVEL_SELECT && <LevelSelectScreen onPlay={selectedLevel} onBack={menu} />}
-            {screen === SCREEN.GAME_OVER && <><GameOverScreen oonRestart={restartRun} onMenu={menu} />{scoreError && <p role="alert" className="absolute bottom-5 inset-x-0 text-center text-xs text-red-300">Score could not be saved in this browser.</p>}</>}
-            {screen === SCREEN.LEVEL_COMPLETE && <LevelCompleteScreen onContinue={continueLevel} onGuns={() => guns(SCREEN.LEVEL_COMPLETE)} onMenu={menu} />}
-            {screen === SCREEN.GUNS && <GunsScreen onBack={() => go(gunsReturn)} />}
-            {screen === SCREEN.SETTINGS && <SettingsScreen onBack={menu} />}
-            {screen === SCREEN.HOW_TO_PLAY && <HowToPlayScreen onBack={menu} />}
-            {screen === SCREEN.HIGHSCORES && <HighscoresScreen onBack={menu} />}
-            {screen === SCREEN.GAME_COMPLETE && <GameCompleteScreen onRestart={newRun} onMenu={menu} />}
-
+            {scoreError && (
+                screen === SCREEN.GAME_OVER ||
+                screen === SCREEN.GAME_COMPLETE
+            ) && <ScoreError />}
         </div>
     )
 }

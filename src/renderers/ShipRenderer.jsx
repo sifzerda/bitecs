@@ -1,42 +1,119 @@
-// src/renderers/ShipRenderer.jsx
-
 import { useRef, useState, useEffect } from "react"
 import { useTexture } from "@react-three/drei"
 import { useFrame } from "@react-three/fiber"
 import * as THREE from "three"
-import { world } from "../ecs/constants/world.js"
-import { playerQuery, bossQuery } from "../ecs/constants/queries.js"
-import { Position, Rotation, BossType, Invulnerability } from "../ecs/constants/components.js"
+
+import {
+    playerQuery,
+    bossQuery,
+} from "../ecs/constants/queries.js"
+
+import {
+    Position,
+    Rotation,
+    BossType,
+    Invulnerability,
+} from "../ecs/constants/components.js"
+
 import { BOSSES } from "../ecs/constants/bosses.js"
 import { RENDER_ORDER } from "./WeaponMount.jsx"
 
-const SHIP_SCALE = 1 / (35 * 8)
-const PLAYER_TEXTURE = "/ships_webP/00_player.webp"
+// ============================================================
+// SHIP SIZES
+// ============================================================
 
-const BOSS_TEXTURES = {
-    shotgun: "01_shotgunboss",
-    machinegun: "02_machinegunboss",
-    cryogun: "03_cryogunboss",
-    grenadegun: "04_grenadelauncherboss",
-    acidthrowergun: "05_acidthrowerboss",
-    missilegun: "06_missilelauncherboss",
-    flamethrowergun: "07_flamethrowerboss",
-    lasergun: "08_lasergunboss",
-    plasmagun: "09_plasmagunboss",
+const GLOBAL_SCALE = 1.0
+const SHIP_SCALE = GLOBAL_SCALE / 280
+
+export const SHIP_SIZES = {
+    player: 1.0,
+    shotgun: 1.1,
+    machinegun: 1.15,
+    cryogun: 1.0,
+    grenadegun: 1.0,
+    acidthrowergun: 1.05,
+    missilegun: 1.1,
+    flamethrowergun: 1.1,
+    lasergun: 1.3,
+    plasmagun: 1.3,
 }
 
-function getBossTexture(type) {
-    const config = BOSSES[type]
+// ============================================================
+// SHIP MODELS
+// ============================================================
 
-    if (config?.isShip === false) return null
+function createShipModel(key, name, width, height) {
+    const size = SHIP_SCALE * (SHIP_SIZES[key] ?? 1)
 
-    const name = BOSS_TEXTURES[config?.key] ?? BOSS_TEXTURES.shotgun
-
-    return `/ships_webP/${name}.webp`
+    return {
+        src: `/ships_webP/${name}.webp`,
+        width: width * size,
+        height: height * size,
+    }
 }
 
-function ShipImage({ src }) {
-    const texture = useTexture(src)
+const SHIP_MODELS = {
+    player: createShipModel(
+        "player", "00_player", 638, 640
+    ),
+
+    shotgun: createShipModel(
+        "shotgun", "01_shotgunboss", 732, 672
+    ),
+
+    machinegun: createShipModel(
+        "machinegun", "02_machinegunboss", 1106, 832
+    ),
+
+    cryogun: createShipModel(
+        "cryogun", "03_cryogunboss", 742, 723
+    ),
+
+    grenadegun: createShipModel(
+        "grenadegun", "04_grenadelauncherboss", 740, 832
+    ),
+
+    acidthrowergun: createShipModel(
+        "acidthrowergun", "05_acidthrowerboss", 1260, 775
+    ),
+
+    missilegun: createShipModel(
+        "missilegun", "06_missilelauncherboss", 663, 928
+    ),
+
+    flamethrowergun: createShipModel(
+        "flamethrowergun", "07_flamethrowerboss", 705, 736
+    ),
+
+    lasergun: createShipModel(
+        "lasergun", "08_lasergunboss", 631, 896
+    ),
+
+    plasmagun: createShipModel(
+        "plasmagun", "09_plasmagunboss", 664, 832
+    ),
+}
+
+function getBossModel(typeIndex) {
+    const config = BOSSES[typeIndex]
+
+    if (
+        !config ||
+        config.isShip === false ||
+        config.key === "player"
+    ) {
+        return null
+    }
+
+    return SHIP_MODELS[config.key] ?? null
+}
+
+// ============================================================
+// SHARED SHIP MESH
+// ============================================================
+
+function ShipImage({ model }) {
+    const texture = useTexture(model.src)
 
     useEffect(() => {
         if (texture.__configured) return
@@ -47,13 +124,12 @@ function ShipImage({ src }) {
         texture.__configured = true
     }, [texture])
 
-    const image = texture.image
-    const width = (image.naturalWidth || image.width || 640) * SHIP_SCALE
-    const height = (image.naturalHeight || image.height || 640) * SHIP_SCALE
-
     return (
-        <mesh renderOrder={RENDER_ORDER.ship}>
-            <planeGeometry args={[width, height]} />
+        <mesh
+            renderOrder={RENDER_ORDER.ship}
+            scale={[model.width, model.height, 1]}
+        >
+            <planeGeometry args={[1, 1]} />
 
             <meshBasicMaterial
                 map={texture}
@@ -66,29 +142,43 @@ function ShipImage({ src }) {
     )
 }
 
+// ============================================================
+// SHARED TRANSFORM
+// ============================================================
+
 function updateTransform(group, id, z) {
+    const x = Position.x[id]
+    const y = Position.y[id]
+    const rotation = Rotation[id]
+
     if (
-        Position.x[id] === undefined ||
-        Position.y[id] === undefined
+        !Number.isFinite(x) ||
+        !Number.isFinite(y) ||
+        !Number.isFinite(rotation)
     ) {
         group.visible = false
         return false
     }
 
-    group.position.set(Position.x[id], Position.y[id], z)
-    group.rotation.z = Rotation[id]
+    group.position.set(x, y, z)
+    group.rotation.z = rotation
 
     return true
 }
+
+// ============================================================
+// PLAYER
+// ============================================================
 
 export function PlayerRenderer() {
     const ref = useRef(null)
 
     useFrame(({ clock }) => {
         const group = ref.current
+
         if (!group) return
 
-        const id = playerQuery(world)[0]
+        const id = playerQuery()[0]
 
         if (id === undefined) {
             group.visible = false
@@ -97,50 +187,64 @@ export function PlayerRenderer() {
 
         if (!updateTransform(group, id, 0)) return
 
-        group.visible = Invulnerability.remaining[id] <= 0 || Math.floor(clock.elapsedTime * 10) % 2 === 0
+        group.visible =
+            Invulnerability.remaining[id] <= 0 ||
+            Math.floor(clock.elapsedTime * 10) % 2 === 0
     })
 
     return (
         <group ref={ref} visible={false}>
-            <ShipImage src={PLAYER_TEXTURE} />
+            <ShipImage model={SHIP_MODELS.player} />
         </group>
     )
 }
 
+// ============================================================
+// BOSS
+// ============================================================
+
 export function BossRenderer() {
     const ref = useRef(null)
-    const currentTexture = useRef(null)
-
-    const [texture, setTexture] = useState(null)
+    const [model, setModel] = useState(null)
 
     useFrame(() => {
         const group = ref.current
+
         if (!group) return
 
-        const id = bossQuery(world)[0]
+        const id = bossQuery()[0]
 
         if (id === undefined) {
             group.visible = false
             return
         }
 
-        if (!updateTransform(group, id, 0.15)) return
-
-        const nextTexture = getBossTexture(
+        const nextModel = getBossModel(
             BossType.typeIndex[id]
         )
 
-        if (currentTexture.current !== nextTexture) {
-            currentTexture.current = nextTexture
-            setTexture(nextTexture)
+        if (model !== nextModel) {
+            group.visible = false
+            setModel(nextModel)
+            return
         }
 
-        group.visible = nextTexture !== null
+        if (!nextModel) {
+            group.visible = false
+            return
+        }
+
+        group.visible = updateTransform(group, id, 0.15)
     })
 
     return (
         <group ref={ref} visible={false}>
-            {texture && <ShipImage src={texture} />}
+            {model && (
+                <ShipImage
+                    key={model.src}
+                    model={model}
+                />
+            )}
         </group>
     )
 }

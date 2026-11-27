@@ -103,33 +103,49 @@ function initializeAI(id) {
 // ============================================================
 
 export function spawnBoss(bossKey = "shotgun") {
-  const bossIndex = BOSS_INDEX_BY_KEY[bossKey] ?? 0
-  const config = BOSSES[bossIndex]
+    const bossIndex = BOSS_INDEX_BY_KEY[bossKey]
+    const config = BOSSES[bossIndex]
 
-  if (!config) {
-    console.error("[BossManager] Invalid boss configuration:", bossKey)
+    if (!config) {
+        console.error(
+            "[BossManager] Invalid boss configuration:",
+            bossKey
+        )
 
-    return -1
-  }
+        return -1
+    }
 
-  const id = addEntity(world)
+    const id = addEntity(world)
 
-  initializeComponents(id)
-  initializeTransform(id)
-  initializeHealth(id, config)
-  initializeStatusEffects(id)
-  initializeWeapon(id, config)
-  initializeAI(id)
+    initializeComponents(id)
+    initializeTransform(id)
+    initializeHealth(id, config)
+    initializeStatusEffects(id)
+    initializeWeapon(id, config)
+    initializeAI(id)
 
-  BossType.typeIndex[id] = bossIndex
-  BossType.spawnVersion[id] = (BossType.spawnVersion[id] + 1) >>> 0
+    BossType.typeIndex[id] = bossIndex
 
-  // Specialized bosses
-  if (config.key === "octopus") {
-    resetOctopusBoss(id)
-  }
+    BossType.spawnVersion[id] =
+        (BossType.spawnVersion[id] + 1) >>> 0
 
-  return id
+    // Specialized bosses
+    if (config.key === "octopus") {
+        resetOctopusBoss(id)
+    }
+
+    // Temporary debugging
+    console.table({
+        requestedBoss: bossKey,
+        bossIndex,
+        actualBoss: config.key,
+        entityId: id,
+        gunType: config.gun?.typeId,
+        weaponId: BossAI.weapon[id],
+        storedTypeIndex: BossType.typeIndex[id],
+    })
+
+    return id
 }
 
 // ============================================================

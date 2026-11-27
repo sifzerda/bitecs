@@ -37,10 +37,6 @@ export function getBossEmission(id, category, angle) {
   }
 }
 
-export function lockBossAim(state, id) {
-  state.lockedAngle = Rotation[id]
-}
-
 export function updateBossTelegraph(state, id, weapon) {
   const angle = Rotation[id]
   const category = weapon.category === "bullet" ? "projectile" : weapon.category
