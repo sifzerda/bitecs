@@ -32,8 +32,6 @@ function createLaserState(isBoss = false) {
                 hit: false,
                 hitActive: new Uint8Array(MAX_BEAMS),
                 hitXCount: 0,
-                lockTargetId: -1,
-                lockTime: 0,
                 sparkTimer: 0,
             }),
     }

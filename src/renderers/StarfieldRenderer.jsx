@@ -1,999 +1,343 @@
 // src/renderers/StarfieldRenderer.jsx
 
 import * as THREE from "three"
-import { useEffect, useMemo, useRef } from "react"
+import { useMemo, useRef } from "react"
 import { useFrame, useThree } from "@react-three/fiber"
 import { useGameStore, SCREEN } from "../../store/gameStore.js"
 
-// ============================================================
-// CONFIG
-// ============================================================
-
-const FIELD_Z = -5
+const Z = -5
 const PADDING = 1.4
-
-const BASE_STAR_COUNTS = [
-    2000,
-    2200,
-    700,
-    500,
-    55,
-]
-
-const MAX_METEORS = 24
-const NEBULA_FPS = 8
-const NEBULA_SCALE = 0.4
-const NEBULA_INTERVAL = 1 / NEBULA_FPS
-
-const ANGLE = THREE.MathUtils.degToRad(-32)
-const COS = Math.cos(ANGLE)
-const SIN = Math.sin(ANGLE)
+const TAU = Math.PI * 2
 
 const COLORS = [
     "#eef4ff",
-    "#1fa8ff",
-    "#5a24d6",
-    "#f0207a",
-    "#e2541f",
-]
+    "#80caff",
+    "#9c7aff",
+    "#ff80b5",
+    "#ffc190",
+].map(color => new THREE.Color(color))
 
-const METEOR_COLORS = [
-    [0.27, 0.67, 1],
-    [0.59, 0.35, 0.92],
-    [0.94, 0.2, 0.51],
-    [0.89, 0.35, 0.16],
-]
-
-const rand = (min = 0, max = 1) => min + Math.random() * (max - min)
-
-const gaussian = () =>
-    Math.sqrt(-2 * Math.log(Math.max(Math.random(), 1e-8))) *
-    Math.cos(Math.random() * Math.PI * 2)
-
-function isPaused() {
-    const game = useGameStore.getState()
-    return game.screen === SCREEN.PLAY && game.paused
-}
-
-function makeMaterial(vertexShader, fragmentShader, uniforms = {}, options = {}) {
-    return new THREE.ShaderMaterial({
-        vertexShader,
-        fragmentShader,
-        uniforms: Object.fromEntries(
-            Object.entries(uniforms).map(([key, value]) => [
-                key,
-                { value },
-            ])
-        ),
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        toneMapped: false,
-        ...options,
-    })
-}
-
-// ============================================================
-// BACKGROUND SHADERS
-// ============================================================
-
-const planeVertex = /* glsl */ `
-varying vec2 vUv;
-
-void main() {
-    vUv = uv;
-    gl_Position =
-        projectionMatrix *
-        modelViewMatrix *
-        vec4(position, 1.0);
-}
-`
-
-const skyFragment = /* glsl */ `
-varying vec2 vUv;
-
-void main() {
-    vec3 bottom = vec3(0.004, 0.003, 0.012);
-    vec3 top = vec3(0.001, 0.002, 0.007);
-
-    gl_FragColor = vec4(
-        mix(bottom, top, vUv.y),
-        1.0
-    );
-}
-`
-
-// Three-octave value noise.
-// Evaluated at reduced resolution rather than full-screen.
-
-const nebulaFragment = /* glsl */ `
-precision highp float;
-
-varying vec2 vUv;
-
-uniform float uTime;
-
-float hash(vec2 p) {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
-float noise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-
-    f = f * f * (3.0 - 2.0 * f);
-
-    return mix(
-        mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
-        f.y
-    );
-}
-
-float fbm(vec2 p) {
-    float value = 0.0;
-    float amplitude = 0.5;
-
-    for (int i = 0; i < 3; i++) {
-        value += noise(p) * amplitude;
-        p *= 2.05;
-        amplitude *= 0.5;
-    }
-
-    return value;
-}
-
-void main() {
-    vec2 uv = vUv * 2.0 - 1.0;
-
-    float a = radians(-32.0);
-
-    mat2 rotation = mat2(cos(a), -sin(a), sin(a), cos(a));
-
-    vec2 p = rotation * uv;
-
-    p.x += uTime * 0.002;
-
-    float band = exp(-p.y * p.y * 7.0);
-
-    float clouds = fbm(p * 3.0 + 5.0);
-    float detail = fbm(p * 8.0 - 12.0);
-
-    float density = band * smoothstep(0.25, 0.75, clouds) * (0.5 + detail);
-
-vec3 cyan = vec3(0.01, 0.24, 0.42);
-vec3 blue = vec3(0.005, 0.035, 0.22);
-vec3 violet = vec3(0.10, 0.015, 0.25);
-
-    vec3 color = mix(blue, cyan, clouds);
-    color = mix(color, violet, detail * 0.5);
-
-    float vignette = 1.0 - smoothstep(0.8, 1.6, length(uv));
-
-gl_FragColor = vec4(color * density * vignette * 0.16, 1.0
-);
-}
-`
-
-// ============================================================
-// HALF-RESOLUTION NEBULA
-// ============================================================
-
-function createNebula(gl, width, height) {
-    const target = new THREE.WebGLRenderTarget(
-        Math.max(1, width),
-        Math.max(1, height),
-        {
-            minFilter: THREE.LinearFilter,
-            magFilter: THREE.LinearFilter,
-            format: THREE.RGBAFormat,
-            depthBuffer: false,
-            stencilBuffer: false,
-            generateMipmaps: false,
-        }
-    )
-
-    const material = makeMaterial(
-        planeVertex,
-        nebulaFragment,
-        { uTime: 0 },
-        {
-            transparent: false,
-            blending: THREE.NoBlending,
-            depthTest: false,
-        }
-    )
-
-    const geometry = new THREE.PlaneGeometry(2, 2)
-    const scene = new THREE.Scene()
-    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
-
-    const quad = new THREE.Mesh(geometry, material)
-    scene.add(quad)
-
-    return {
-        target,
-        material,
-
-        render(time) {
-            material.uniforms.uTime.value = time
-
-            const previous = gl.getRenderTarget()
-            const previousAutoClear = gl.autoClear
-
-            try {
-                gl.autoClear = true
-                gl.setRenderTarget(target)
-                gl.render(scene, camera)
-            } finally {
-                gl.setRenderTarget(previous)
-                gl.autoClear = previousAutoClear
-            }
-        },
-
-        dispose() {
-            scene.remove(quad)
-            geometry.dispose()
-            material.dispose()
-            target.dispose()
-        },
+function createRandom(seed = 12345) {
+    return () => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+        return seed / 4294967296
     }
 }
-
-function Background({
-    width,
-    height,
-    clock,
-    dpr,
-    graphics,
-}) {
-    const gl = useThree((s) => s.gl)
-    const interval = 1 / graphics.nebulaFPS
-    const nebulaRef = useRef(null)
-    const accumulator = useRef(0)
-
-    const skyMaterial = useMemo(() => makeMaterial(
-        planeVertex,
-        skyFragment,
-        {},
-        {
-            transparent: false,
-            blending: THREE.NoBlending,
-            depthTest: false,
-        }
-    ), []
-    )
-
-    const displayMaterial = useMemo(() => new THREE.MeshBasicMaterial({
-        transparent: true,
-        depthWrite: false,
-        depthTest: true,
-        blending: THREE.AdditiveBlending,
-        toneMapped: false,
-    }), []
-    )
-
-    useEffect(() => {
-        const pixels = gl.getSize(new THREE.Vector2())
-
-        const nebula = createNebula(gl,
-            Math.max(1, Math.floor(pixels.x * dpr * graphics.nebulaScale)),
-            Math.max(1, Math.floor(pixels.y * dpr * graphics.nebulaScale))
-        )
-
-        nebulaRef.current = nebula
-        displayMaterial.map = nebula.target.texture
-        displayMaterial.needsUpdate = true
-
-        // First render happens in useFrame, when the
-        // WebGL renderer is ready.
-        accumulator.current = interval
-
-        return () => {
-            nebulaRef.current = null
-            displayMaterial.map = null
-            nebula.dispose()
-        }
-    }, [
-        gl,
-        width,
-        height,
-        dpr,
-        displayMaterial,
-        graphics.nebulaScale,
-        interval,
-    ])
-
-    useEffect(() => () => {
-        skyMaterial.dispose()
-        displayMaterial.dispose()
-    }, [skyMaterial, displayMaterial])
-
-    useFrame((_, delta) => {
-        const nebula = nebulaRef.current
-
-        if (!nebula) return
-
-        if (!isPaused()) {
-            accumulator.current += Math.min(delta, 0.05)
-        }
-
-        if (accumulator.current < interval) return
-
-        accumulator.current %= interval
-
-        nebula.render(clock.current)
-    }, -1)
-
-    const planeWidth = width * 1.7
-    const planeHeight = height * 1.7
-
-    return (
-        <>
-            <mesh
-                material={skyMaterial}
-                position={[0, 0, FIELD_Z - 4]}
-                renderOrder={-10}
-            >
-                <planeGeometry
-                    args={[planeWidth, planeHeight]}
-                />
-            </mesh>
-
-            <mesh
-                material={displayMaterial}
-                position={[0, 0, FIELD_Z - 3]}
-                renderOrder={-9}
-            >
-                <planeGeometry
-                    args={[planeWidth, planeHeight]}
-                />
-            </mesh>
-        </>
-    )
-}
-
-// ============================================================
-// STAR SHADERS
-// ============================================================
-
-const starVertex = /* glsl */ `
-precision highp float;
-
-attribute float aSize;
-attribute float aPhase;
-attribute float aSpeed;
-attribute float aHue;
-attribute float aKind;
-
-uniform float uTime;
-uniform float uDpr;
-
-varying float vAlpha;
-varying float vHue;
-varying float vKind;
-
-void main() {
-    vec4 mv = modelViewMatrix *
-        vec4(position, 1.0);
-
-    gl_Position = projectionMatrix * mv;
-
-    float twinkle =
-        0.65 +
-        0.35 * sin(uTime * aSpeed + aPhase);
-
-    vKind = aKind;
-    vHue = aHue;
-
-vAlpha = twinkle * (
-    aKind > 3.5 ? 0.95 :
-    aKind > 2.5 ? 0.16 :
-    aKind > 1.5 ? 0.65 :
-    aKind > 0.5 ? 0.40 : 0.55
-);
-
-    float scale = aKind > 3.5 ? 2.4 : 1.0;
-
-    gl_PointSize =
-        aSize * scale * 18.0 * uDpr /
-        max(-mv.z, 0.001);
-}
-`
-
-const starFragment = /* glsl */ `
-precision highp float;
-
-uniform vec3 uColors[5];
-
-varying float vAlpha;
-varying float vHue;
-varying float vKind;
-
-void main() {
-    vec2 uv = gl_PointCoord - 0.5;
-    float d = length(uv) * 2.0;
-
-    if (d >= 1.0) discard;
-
-    float h = clamp(vHue, 0.0, 0.999) * 4.0;
-    float t = fract(h);
-
-    vec3 color;
-
-    if (h < 1.0)
-        color = mix(uColors[0], uColors[1], t);
-    else if (h < 2.0)
-        color = mix(uColors[1], uColors[2], t);
-    else if (h < 3.0)
-        color = mix(uColors[2], uColors[3], t);
-    else
-        color = mix(uColors[3], uColors[4], t);
-
-    float glow = pow(1.0 - d, 1.7);
-
-    // Procedural sparkle for the 55 bright stars.
-    if (vKind > 3.5) {
-        float cross =
-            exp(-abs(uv.x) * 30.0) +
-            exp(-abs(uv.y) * 30.0);
-
-        glow = max(
-            glow,
-            cross * (1.0 - d) * 0.7
-        );
-    }
-
-    gl_FragColor = vec4(
-        color,
-        glow * vAlpha
-    );
-}
-`
-
-// ============================================================
-// STAR GEOMETRY
-// ============================================================
-
-// Generate in normalized coordinates.
-// Resizing changes the object scale, not the buffers.
 
 function createStars(density) {
-    const STAR_COUNTS = BASE_STAR_COUNTS.map((count, index) => index === 4 ? count : Math.max(1, Math.round(count * density)))
-    const STAR_TOTAL = STAR_COUNTS.reduce((sum, count) => sum + count, 0)
+    const random = createRandom()
+    const count = Math.round(5400 * density) + 55
 
-    const positions = new Float32Array(STAR_TOTAL * 3)
-    const sizes = new Float32Array(STAR_TOTAL)
-    const phases = new Float32Array(STAR_TOTAL)
-    const speeds = new Float32Array(STAR_TOTAL)
-    const hues = new Float32Array(STAR_TOTAL)
-    const kinds = new Float32Array(STAR_TOTAL)
+    const positions = new Float32Array(count * 3)
+    const colors = new Float32Array(count * 3)
+    const sizes = new Float32Array(count)
+    const phases = new Float32Array(count)
 
-    const clusters = Array.from({ length: 6 }, () => ({
-        x: rand(-0.42, 0.42),
-        y: rand(-0.42, 0.42),
-        radius: rand(0.018, 0.058),
-    }))
+    for (let i = 0; i < count; i++) {
+        const j = i * 3
+        const band = random() < 0.45
+        const bright = i < 55
 
-    let index = 0
+        const x = random() - 0.5
+        const y = band ? -x * 0.6 + (random() + random() - 1) * 0.18 : random() - 0.5
 
-    function add(x, y, z, kind, size) {
-        const i = index++
+        positions[j] = x
+        positions[j + 1] = y
+        positions[j + 2] = random() * 0.1
 
-        positions[i * 3] = x
-        positions[i * 3 + 1] = y
-        positions[i * 3 + 2] = z
+        const color = random() < 0.65 ? COLORS[0] : COLORS[Math.floor(random() * COLORS.length)]
+        color.toArray(colors, j)
 
-        sizes[i] = size
-        phases[i] = rand(0, Math.PI * 2)
-        speeds[i] = rand(0.5, 2.5)
-        hues[i] = Math.random() < 0.35 ? Math.random() : 0
-        kinds[i] = kind
+        sizes[i] = bright
+            ? 3 + random() * 3
+            : 0.8 + random() * 2
+
+        phases[i] = random() * TAU
     }
 
-    // Normal stars
-    for (let i = 0; i < STAR_COUNTS[0]; i++) {
-        add(
-            rand(-0.5, 0.5),
-            rand(-0.5, 0.5),
-            0,
-            0,
-            rand(0.9, 2.8)
-        )
-    }
-
-    // Milky Way
-    for (let i = 0; i < STAR_COUNTS[1]; i++) {
-        const t = Math.random()
-
-        const along = (t - 0.5) * 1.5
-
-        const wave =
-            Math.sin(t * 6.9 + 1.3) * 0.55 +
-            Math.sin(t * 16.6 + 4.1) * 0.22
-
-        const taper =
-            0.25 + 0.75 * Math.sin(t * Math.PI)
-
-        const across =
-            (wave + gaussian() * 0.4) *
-            taper * 0.18
-
-        add(
-            COS * along - SIN * across,
-            SIN * along + COS * across,
-            rand(-0.04, 0.08),
-            1,
-            rand(0.5, 1.9)
-        )
-    }
-
-    // Clusters
-    for (let i = 0; i < STAR_COUNTS[2]; i++) {
-        const c = clusters[
-            Math.floor(Math.random() * clusters.length)
-        ]
-
-        add(
-            c.x + gaussian() * c.radius,
-            c.y + gaussian() * c.radius,
-            rand(-0.03, 0.07),
-            2,
-            rand(1, 3.4)
-        )
-    }
-
-    // Dust
-    for (let i = 0; i < STAR_COUNTS[3]; i++) {
-        const along = rand(-0.65, 0.65)
-        const across = gaussian() * 0.13
-
-        add(
-            COS * along - SIN * across,
-            SIN * along + COS * across,
-            rand(-0.1, 0.1),
-            3,
-            rand(1.4, 4.6)
-        )
-    }
-
-    // Bright stars
-    for (let i = 0; i < STAR_COUNTS[4]; i++) {
-        add(
-            rand(-0.5, 0.5),
-            rand(-0.5, 0.5),
-            0.02,
-            4,
-            rand(2.2, 4.4)
-        )
-    }
-
-    const geometry = new THREE.BufferGeometry()
-
-    const attributes = {
-        position: [positions, 3],
-        aSize: [sizes, 1],
-        aPhase: [phases, 1],
-        aSpeed: [speeds, 1],
-        aHue: [hues, 1],
-        aKind: [kinds, 1],
-    }
-
-    for (const [name, [array, size]] of Object.entries(attributes)) {
-        geometry.setAttribute(
-            name,
-            new THREE.BufferAttribute(array, size)
-        )
-    }
-
-    // Keep the local bounding volume correct, even
-    // when some stars extend outside normalized bounds.
-    geometry.computeBoundingSphere()
-
-    return geometry
+    return { positions, colors, sizes, phases }
 }
 
-// ============================================================
-// STAR RENDERER
-// ============================================================
+const STAR_VERTEX = `
+    uniform float uTime;
+    uniform float uDpr;
 
-function Stars({
-    width,
-    height,
-    dpr,
-    clock,
-    density,
-}) {
-    const geometry = useMemo(() => createStars(density), [density])
-    const material = useMemo(() => makeMaterial(starVertex, starFragment,
-        {
-            uTime: 0,
-            uDpr: dpr,
-            uColors: COLORS.map((color) => new THREE.Color(color)),
-        }), [])
+    attribute float aSize;
+    attribute float aPhase;
+    attribute vec3 aColor;
 
-    useEffect(() => () => {
-        geometry.dispose()
-        material.dispose()
-    }, [geometry, material])
+    varying vec3 vColor;
+    varying float vAlpha;
 
-    useFrame(() => {
-        material.uniforms.uTime.value = clock.current
-        material.uniforms.uDpr.value = dpr
-    })
+    void main() {
+        vColor = aColor;
+        vAlpha = 0.7 + 0.3 * sin(uTime * 1.5 + aPhase);
 
-    return (
-        <points
-            geometry={geometry}
-            material={material}
-            position={[0, 0, FIELD_Z]}
-            scale={[width, height, 1]}
-            frustumCulled={false}
-            renderOrder={-2}
-        />
-    )
-}
+        gl_Position =
+            projectionMatrix *
+            modelViewMatrix *
+            vec4(position, 1.0);
 
-// ============================================================
-// METEOR SHADERS
-// ============================================================
-
-const meteorVertex = /* glsl */ `
-attribute vec3 aOffset;
-attribute vec2 aScale;
-attribute float aRotation;
-attribute float aOpacity;
-attribute vec3 aColor;
-
-varying vec2 vUv;
-varying vec3 vColor;
-varying float vOpacity;
-
-void main() {
-    float c = cos(aRotation);
-    float s = sin(aRotation);
-
-    vec2 p = position.xy * aScale;
-
-    p = vec2(
-        p.x * c - p.y * s,
-        p.x * s + p.y * c
-    );
-
-    gl_Position =
-        projectionMatrix *
-        modelViewMatrix *
-        vec4(p + aOffset.xy, aOffset.z, 1.0);
-
-    vUv = uv;
-    vColor = aColor;
-    vOpacity = aOpacity;
-}
+        gl_PointSize = aSize * uDpr;
+    }
 `
 
-const meteorFragment = /* glsl */ `
-precision highp float;
+const STAR_FRAGMENT = `
+    varying vec3 vColor;
+    varying float vAlpha;
 
-varying vec2 vUv;
-varying vec3 vColor;
-varying float vOpacity;
+    void main() {
+        float d = length(gl_PointCoord - 0.5) * 2.0;
+        float glow = pow(max(0.0, 1.0 - d), 1.5);
 
-void main() {
-    float tail =
-        smoothstep(0.0, 0.9, vUv.x);
+        gl_FragColor = vec4(vColor, glow * vAlpha);
+    }
+`
 
-    float edge =
-        1.0 - smoothstep(
-            0.25,
-            0.5,
-            abs(vUv.y - 0.5)
+const NEBULA_VERTEX = `
+    varying vec2 vUv;
+
+    void main() {
+        vUv = uv;
+
+        gl_Position =
+            projectionMatrix *
+            modelViewMatrix *
+            vec4(position, 1.0);
+    }
+`
+
+const NEBULA_FRAGMENT = `
+    uniform float uTime;
+    varying vec2 vUv;
+
+    void main() {
+        vec2 p = vUv * 2.0 - 1.0;
+        p.y += p.x * 0.6;
+
+        float band = exp(-p.y * p.y * 12.0);
+
+        float clouds =
+            sin(p.x * 8.0 + p.y * 4.0 + uTime * 0.08) *
+            cos(p.y * 12.0 - p.x * 3.0);
+
+        float detail =
+            sin(p.x * 19.0 + p.y * 15.0) *
+            cos(p.y * 22.0);
+
+        float density =
+            band * (0.35 + clouds * 0.2 + detail * 0.08);
+
+        vec3 color = mix(
+            vec3(0.08, 0.015, 0.18),
+            vec3(0.01, 0.12, 0.22),
+            clouds * 0.5 + 0.5
         );
 
-    gl_FragColor = vec4(
-        vColor,
-        vOpacity * tail * edge
-    );
-}
+        gl_FragColor = vec4(
+            vec3(0.002, 0.003, 0.009) + color * density,
+            1.0
+        );
+    }
 `
 
-// ============================================================
-// METEOR RESOURCES
-// ============================================================
-
-function createMeteorResources() {
-    const base = new THREE.PlaneGeometry(1, 1)
-    const geometry = new THREE.InstancedBufferGeometry()
-
-    geometry.setIndex(base.index.clone())
-
-    geometry.setAttribute(
-        "position",
-        base.attributes.position.clone()
-    )
-
-    geometry.setAttribute(
-        "uv",
-        base.attributes.uv.clone()
-    )
-
-    base.dispose()
-
-    const data = {
-        offsets: new Float32Array(MAX_METEORS * 3),
-        scales: new Float32Array(MAX_METEORS * 2),
-        rotations: new Float32Array(MAX_METEORS),
-        opacities: new Float32Array(MAX_METEORS),
-        colors: new Float32Array(MAX_METEORS * 3),
-    }
-
-    const definitions = {
-        offsets: ["aOffset", 3],
-        scales: ["aScale", 2],
-        rotations: ["aRotation", 1],
-        opacities: ["aOpacity", 1],
-        colors: ["aColor", 3],
-    }
-
-    for (const [key, [name, size]] of Object.entries(definitions)) {
-        const attribute = new THREE.InstancedBufferAttribute(
-            data[key],
-            size
-        )
-
-        attribute.setUsage(THREE.DynamicDrawUsage)
-
-        geometry.setAttribute(name, attribute)
-    }
-
-    // Start with no visible instances.
-    geometry.instanceCount = 0
-
-    const material = makeMaterial(
-        meteorVertex,
-        meteorFragment,
-        {},
-        { side: THREE.DoubleSide }
-    )
+function createMeteors(count) {
+    const random = createRandom(98765)
 
     return {
-        geometry,
-        material,
-        data,
+        random,
+        timer: 2,
+        positions: new Float32Array(count * 6),
+        colors: new Float32Array(count * 6),
 
-        dispose() {
-            geometry.dispose()
-            material.dispose()
-        },
+        items: Array.from({ length: count }, () => ({
+            x: 0,
+            y: 0,
+            life: 0,
+            speed: 0,
+            length: 0,
+        })),
     }
 }
 
-// ============================================================
-// SHOOTING STARS
-// ============================================================
-
-function ShootingStars({
-    width,
-    height,
-    maxMeteors,
-}) {
-    const resources = useMemo(createMeteorResources, [])
-    const starsRef = useRef(Array(MAX_METEORS).fill(null))
-
-    const pendingRef = useRef([])
-    const nextSpawnRef = useRef(rand(1.5, 4))
-    const nextShowerRef = useRef(rand(10, 22))
-
-    useEffect(() => () => resources.dispose(), [resources])
-
-    useFrame((_, rawDelta) => {
-        if (isPaused()) return
-
-        const dt = Math.min(Math.max(rawDelta, 0), 0.05)
-        if (dt <= 0) return
-
-        const { geometry, data } = resources
-        const stars = starsRef.current
-
-        let staticDirty = false
-        let dynamicDirty = false
-
-        function spawn(dim = false) {
-            const slot = stars.findIndex((star, index) => index < maxMeteors && !star)
-
-            if (slot < 0) return
-
-            const angle = THREE.MathUtils.degToRad(rand(-38, -18))
-            const speed = rand(dim ? 3 : 3.5, 6.5)
-            const margin = Math.max(width, height) * 0.25
-            const color = METEOR_COLORS[Math.floor(Math.random() * METEOR_COLORS.length)]
-
-            const star = {
-                x: -width / 2 - margin,
-                y: height * rand(-0.15, 0.55),
-                dx: Math.cos(angle),
-                dy: Math.sin(angle),
-                speed,
-                travel: 0,
-                distance: width + margin * 2,
-                opacity: dim ? 0.6 : 1,
-            }
-
-            stars[slot] = star
-
-            data.offsets[slot * 3] = star.x
-            data.offsets[slot * 3 + 1] = star.y
-            data.offsets[slot * 3 + 2] = FIELD_Z + 1
-
-            data.scales[slot * 2] = rand(dim ? 2.5 : 3.5, dim ? 5 : 6)
-            data.scales[slot * 2 + 1] = dim ? 0.015 : 0.025
-
-            data.rotations[slot] = angle
-            data.colors.set(color, slot * 3)
-            data.opacities[slot] = 0
-
-            geometry.instanceCount = Math.max(geometry.instanceCount, slot + 1)
-
-            staticDirty = true
-            dynamicDirty = true
-        }
-
-        // ----------------------------------------------------
-        // INDIVIDUAL METEORS
-        // ----------------------------------------------------
-
-        nextSpawnRef.current -= dt
-
-        if (nextSpawnRef.current <= 0) {
-            spawn()
-            nextSpawnRef.current = rand(4, 10)
-        }
-
-        // ----------------------------------------------------
-        // METEOR SHOWERS
-        // ----------------------------------------------------
-
-        nextShowerRef.current -= dt
-
-        if (nextShowerRef.current <= 0) {
-            const count = Math.floor(rand(5, 11))
-
-            for (let i = 0; i < count; i++) {
-                pendingRef.current.push(
-                    i * rand(0.07, 0.19)
-                )
-            }
-
-            nextShowerRef.current = rand(16, 34)
-        }
-
-        const pending = pendingRef.current
-
-        for (let i = pending.length - 1; i >= 0; i--) {
-            pending[i] -= dt
-
-            if (pending[i] <= 0) {
-                pending.splice(i, 1)
-                spawn(true)
-            }
-        }
-
-        // ----------------------------------------------------
-        // ACTIVE METEOR UPDATES
-        // ----------------------------------------------------
-
-        for (let i = 0; i < geometry.instanceCount; i++) {
-            const star = stars[i]
-            if (!star) continue
-
-            const step = star.speed * dt
-
-            star.travel += step
-            star.x += star.dx * step
-            star.y += star.dy * step
-
-            const t = star.travel / star.distance
-
-            const fadeIn = Math.min(t / 0.06, 1)
-
-            const fadeOut =
-                1 - THREE.MathUtils.clamp(
-                    (t - 0.75) / 0.25,
-                    0,
-                    1
-                )
-
-            data.offsets[i * 3] = star.x
-            data.offsets[i * 3 + 1] = star.y
-
-            data.opacities[i] =
-                star.opacity * fadeIn * fadeOut
-
-            if (t >= 1) {
-                data.opacities[i] = 0
-                stars[i] = null
-            }
-
-            dynamicDirty = true
-        }
-
-        // ----------------------------------------------------
-        // GPU BUFFER UPDATES
-        // ----------------------------------------------------
-
-        if (staticDirty) {
-            geometry.attributes.aScale.needsUpdate = true
-            geometry.attributes.aRotation.needsUpdate = true
-            geometry.attributes.aColor.needsUpdate = true
-        }
-
-        if (dynamicDirty) {
-            geometry.attributes.aOffset.needsUpdate = true
-            geometry.attributes.aOpacity.needsUpdate = true
-        }
-
-        // No need to draw the meteor pool when empty.
-        let count = geometry.instanceCount
-
-        while (count > 0 && !stars[count - 1]) {
-            count--
-        }
-
-        geometry.instanceCount = count
-    })
-
-    return (
-        <mesh
-            geometry={resources.geometry}
-            material={resources.material}
-            frustumCulled={false}
-            renderOrder={1}
-        />
-    )
-}
-
-// ============================================================
-// MAIN RENDERER
-// ============================================================
-
 export function StarfieldRenderer({ graphics }) {
-    const viewport = useThree(s => s.viewport)
-    const dpr = useThree(s => s.viewport.dpr)
+    const width = useThree(s => s.viewport.width) * PADDING
+    const height = useThree(s => s.viewport.height) * PADDING
 
     const clock = useRef(0)
+    const lines = useRef(null)
 
-    const width = viewport.width * PADDING
-    const height = viewport.height * PADDING
+    const stars = useMemo(() => createStars(graphics.stars), [graphics.stars])
+    const meteors = useMemo(() => createMeteors(graphics.meteors), [graphics.meteors])
 
-    useFrame((_, delta) => {
-        if (!isPaused()) {
-            clock.current += Math.min(Math.max(delta, 0), 0.05)
+    const starUniforms = useMemo(() => ({
+        uTime: { value: 0 },
+        uDpr: { value: 1 },
+    }), [])
+
+    const nebulaUniforms = useMemo(() => ({
+        uTime: { value: 0 },
+    }), [])
+
+    useFrame(({ gl }, delta) => {
+        const game = useGameStore.getState()
+
+        if (game.screen === SCREEN.PLAY && game.paused) return
+
+        const dt = Math.min(Math.max(delta, 0), 0.05)
+
+        clock.current += dt
+
+        starUniforms.uTime.value = clock.current
+        starUniforms.uDpr.value = gl.getPixelRatio()
+        nebulaUniforms.uTime.value = clock.current
+
+        if (!lines.current) return
+
+        const { items, positions, colors, random } = meteors
+
+        meteors.timer -= dt
+
+        if (meteors.timer <= 0) {
+            const m = items.find(m => m.life <= 0)
+
+            if (m) {
+                m.x = -0.65
+                m.y = random() * 0.7
+                m.speed = 0.15 + random() * 0.15
+                m.length = 0.08 + random() * 0.12
+                m.life = 6
+            }
+
+            meteors.timer = 2 + random() * 5
         }
-    }, -2)
+
+        let visible = false
+
+        for (let i = 0; i < items.length; i++) {
+            const m = items[i]
+            const j = i * 6
+
+            m.life = Math.max(0, m.life - dt)
+
+            if (m.life <= 0 || m.x > 0.8) {
+                m.life = 0
+                colors.fill(0, j, j + 6)
+                continue
+            }
+
+            visible = true
+
+            m.x += m.speed * dt
+            m.y -= m.speed * dt * 0.45
+
+            positions[j] = m.x - m.length
+            positions[j + 1] = m.y + m.length * 0.45
+            positions[j + 2] = 0
+
+            positions[j + 3] = m.x
+            positions[j + 4] = m.y
+            positions[j + 5] = 0
+
+            const fade = Math.min(m.life, 1)
+
+            colors[j] = 0
+            colors[j + 1] = 0
+            colors[j + 2] = 0
+
+            colors[j + 3] = fade * 0.4
+            colors[j + 4] = fade * 0.7
+            colors[j + 5] = fade
+        }
+
+        lines.current.visible = visible
+
+        const { attributes } = lines.current.geometry
+
+        attributes.position.needsUpdate = true
+        attributes.color.needsUpdate = true
+    })
 
     return (
         <>
-            <Background
-                width={width}
-                height={height}
-                dpr={dpr}
-                clock={clock}
-                graphics={graphics}
-            />
+            <mesh
+                position={[0, 0, Z - 3]}
+                scale={[width * 1.7, height * 1.7, 1]}
+            >
+                <planeGeometry />
 
-            <Stars
-                width={width}
-                height={height}
-                dpr={dpr}
-                clock={clock}
-                density={graphics.stars}
-            />
+                <shaderMaterial
+                    vertexShader={NEBULA_VERTEX}
+                    fragmentShader={NEBULA_FRAGMENT}
+                    uniforms={nebulaUniforms}
+                    depthWrite={false}
+                    toneMapped={false}
+                />
+            </mesh>
+
+            <points
+                position={[0, 0, Z]}
+                scale={[width, height, 1]}
+                frustumCulled={false}
+            >
+                <bufferGeometry>
+                    <bufferAttribute
+                        attach="attributes-position"
+                        args={[stars.positions, 3]}
+                    />
+                    <bufferAttribute
+                        attach="attributes-aColor"
+                        args={[stars.colors, 3]}
+                    />
+                    <bufferAttribute
+                        attach="attributes-aSize"
+                        args={[stars.sizes, 1]}
+                    />
+                    <bufferAttribute
+                        attach="attributes-aPhase"
+                        args={[stars.phases, 1]}
+                    />
+                </bufferGeometry>
+
+                <shaderMaterial
+                    vertexShader={STAR_VERTEX}
+                    fragmentShader={STAR_FRAGMENT}
+                    uniforms={starUniforms}
+                    transparent
+                    depthWrite={false}
+                    toneMapped={false}
+                    blending={THREE.AdditiveBlending}
+                />
+            </points>
 
             {graphics.meteors > 0 && (
-                <ShootingStars
-                    width={width}
-                    height={height}
-                    maxMeteors={graphics.meteors}
-                />
+                <lineSegments
+                    ref={lines}
+                    position={[0, 0, Z + 1]}
+                    scale={[width, height, 1]}
+                    frustumCulled={false}
+                >
+                    <bufferGeometry>
+                        <bufferAttribute
+                            attach="attributes-position"
+                            args={[meteors.positions, 3]}
+                            usage={THREE.DynamicDrawUsage}
+                        />
+                        <bufferAttribute
+                            attach="attributes-color"
+                            args={[meteors.colors, 3]}
+                            usage={THREE.DynamicDrawUsage}
+                        />
+                    </bufferGeometry>
+
+                    <lineBasicMaterial
+                        vertexColors
+                        transparent
+                        depthWrite={false}
+                        toneMapped={false}
+                        blending={THREE.AdditiveBlending}
+                    />
+                </lineSegments>
             )}
         </>
     )

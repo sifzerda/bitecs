@@ -24,9 +24,8 @@ import { updateCombatScoring } from "../ecs/combat/combatScoring.js"
 import { nearMissSystem } from "../ecs/combat/nearMissSystem.js"
 import { updateImpactFeedback } from "../ecs/combat/impactFeedback.js"
 
-import { laserSystem } from "../ecs/weapons/weaponSystems/laserSystem.js"
+import { continuousWeaponSystem } from "../ecs/weapons/weaponSystems/continuousWeaponSystem.js"
 import { missileSystem } from "../ecs/weapons/weaponSystems/missileSystem.js"
-import { throwerSystem } from "../ecs/weapons/weaponSystems/throwerSystem.js"
 
 import { exhaustEmitter } from "../fx/gpu/exhaustEmitter.js"
 import { updateEffects } from "../fx/index.js"
@@ -111,8 +110,7 @@ function updateActivePhase(shootState, dt) {
 
     combatSystem()
 
-    if (fighting()) laserSystem()
-    if (fighting()) throwerSystem()
+    if (fighting()) continuousWeaponSystem()
     if (fighting()) statusEffectSystem()
 
     if (playing()) updateVisualEffects(dt)

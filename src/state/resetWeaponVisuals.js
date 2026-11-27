@@ -29,8 +29,6 @@ export function resetWeaponVisuals() {
     laserState.hit = false
     laserState.hitActive.fill(0)
     laserState.hitXCount = 0
-    laserState.lockTargetId = -1
-    laserState.lockTime = 0
     laserState.sparkTimer = 0
 
     bossLaserState.hit.fill(0)

@@ -22,7 +22,6 @@ import {
 
 import { getProgression } from "../constants/progression.js"
 import { startState } from "../../state/startState.js"
-
 import { spawnBoss } from "../bosses/BossManager.js"
 
 import {
@@ -48,7 +47,9 @@ import {
     getRemainingAsteroidCount,
 } from "./waveState.js"
 
-import { beginEncounterClear } from "../systems/encounterSystem.js"
+import {
+    beginEncounterClear,
+} from "../systems/encounterSystem.js"
 
 import {
     getCompositionAdaptation,
@@ -58,13 +59,6 @@ const BOSS_SPAWN_DISTANCE = 10
 const BOSS_ENTRANCE_DELAY = 1.5
 
 let encounterSpawned = false
-
-function getWaveIndex(level) {
-    return Math.max(
-        0,
-        Math.min(2, (level - 1) % 4)
-    )
-}
 
 function spawnBossEncounter(key) {
     const id = spawnBoss(key)
@@ -79,80 +73,41 @@ function spawnBossEncounter(key) {
         return
     }
 
-    const pid = playerQuery()[0]
+    const player = playerQuery()[0]
 
-    const playerX =
-        pid === undefined ? 0 : Position.x[pid]
+    const x = player === undefined
+        ? 0
+        : Position.x[player]
 
-    const playerY =
-        pid === undefined ? 0 : Position.y[pid]
+    const y = player === undefined
+        ? 0
+        : Position.y[player]
 
-    Position.x[id] =
-        playerX >= 0
-            ? -BOSS_SPAWN_DISTANCE
-            : BOSS_SPAWN_DISTANCE
+    Position.x[id] = x >= 0
+        ? -BOSS_SPAWN_DISTANCE
+        : BOSS_SPAWN_DISTANCE
 
-    Position.y[id] =
-        playerY >= 0 ? -3 : 3
+    Position.y[id] = y >= 0 ? -3 : 3
 
     BossAI.shootTimer[id] = BOSS_ENTRANCE_DELAY
     BossAI.decisionCooldown[id] = BOSS_ENTRANCE_DELAY
 }
 
-export function waveSystem() {
-    const state = useGameStore.getState()
-
-    if (
-        state.screen !== SCREEN.PLAY ||
-        state.paused
-    ) {
-        return
-    }
-
-    if (startState.encounterPhase === "active") {
-        updateWaveScheduler(world.time.delta)
-        return
-    }
-
-    if (
-        encounterSpawned ||
-        startState.encounterPhase !== "idle"
-    ) {
-        return
-    }
-
-    if (playerQuery().length === 0) return
-
-    if (
-        activeAsteroids.length > 0 ||
-        bossQuery().length > 0
-    ) {
-        return
-    }
-
-    const progression = getProgression(state.level)
-    if (!progression) return
-
-    encounterSpawned = true
-    startState.encounterPhase = "active"
-
-    if (progression.isBoss) {
-        startState.asteroidsRemaining = 0
-        spawnBossEncounter(progression.boss)
-        return
-    }
-
-    const survivalBonus =
+function getEncounterDifficulty(state, progression) {
+    const survival =
         state.mode === GAME_MODE.SURVIVAL
-            ? Math.min(
-                12,
-                Math.floor((state.survivalRound - 1) / 8)
-            )
-            : 0
+
+    const round = survival
+        ? Math.max(0, state.survivalRound - 1)
+        : 0
+
+    const bonus = Math.min(
+        12,
+        Math.floor(round / 8)
+    )
 
     const baseCount =
-        progression.config?.asteroidCount +
-        survivalBonus
+        progression.config?.asteroidCount + bonus
 
     if (
         !Number.isInteger(baseCount) ||
@@ -163,34 +118,46 @@ export function waveSystem() {
             baseCount
         )
 
-        startState.encounterPhase = "idle"
-        encounterSpawned = false
-        return
+        return null
     }
 
     const difficulty = getDifficultyProfile({
         zoneIndex: progression.zoneIndex,
-        waveIndex: getWaveIndex(state.level),
+        waveIndex: progression.encounterIndex,
         baseCount,
     })
 
-    if (state.mode === GAME_MODE.SURVIVAL) {
-        const round = state.survivalRound - 1
-
+    if (survival) {
         difficulty.speedMultiplier = Math.min(
             1.65,
-            difficulty.speedMultiplier + round * 0.003
+            difficulty.speedMultiplier +
+            round * 0.003
         )
 
         difficulty.aggressionMultiplier = Math.min(
             2.2,
-            difficulty.aggressionMultiplier + round * 0.008
+            difficulty.aggressionMultiplier +
+            round * 0.008
         )
 
         difficulty.healthMultiplier = Math.min(
             1.3,
-            difficulty.healthMultiplier + round * 0.002
+            difficulty.healthMultiplier +
+            round * 0.002
         )
+    }
+
+    return difficulty
+}
+
+function spawnAsteroidEncounter(state, progression) {
+    const difficulty =
+        getEncounterDifficulty(state, progression)
+
+    if (!difficulty) {
+        startState.encounterPhase = "idle"
+        encounterSpawned = false
+        return
     }
 
     const composition = createWaveComposition(
@@ -203,9 +170,58 @@ export function waveSystem() {
         }
     )
 
-    startScheduledWave(difficulty, composition)
+    startScheduledWave(
+        difficulty,
+        composition
+    )
 
-    startState.asteroidsRemaining = getRemainingAsteroidCount()
+    startState.asteroidsRemaining =
+        getRemainingAsteroidCount()
+}
+
+export function waveSystem() {
+    const state = useGameStore.getState()
+
+    if (
+        state.screen !== SCREEN.PLAY ||
+        state.paused
+    ) {
+        return
+    }
+
+    const phase = startState.encounterPhase
+
+    if (phase === "active") {
+        updateWaveScheduler(world.time.delta)
+        return
+    }
+
+    if (
+        encounterSpawned ||
+        phase !== "idle" ||
+        activeAsteroids.length > 0 ||
+        playerQuery().length === 0 ||
+        bossQuery().length > 0
+    ) {
+        return
+    }
+
+    const progression = getProgression(state.level)
+
+    if (!progression) return
+
+    encounterSpawned = true
+    startState.encounterPhase = "active"
+
+    if (progression.isBoss) {
+        startState.asteroidsRemaining = 0
+        spawnBossEncounter(progression.boss)
+    } else {
+        spawnAsteroidEncounter(
+            state,
+            progression
+        )
+    }
 }
 
 export function skipWave() {
@@ -213,7 +229,6 @@ export function skipWave() {
 
     resetWaveScheduler()
 
-    // Snapshot avoids iterator mutation problems.
     for (const id of [...activeAsteroids]) {
         despawnAsteroid(id)
     }
